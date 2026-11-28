@@ -12,6 +12,7 @@ import {
   createAerodynamicMirror,
   createBeveledHeadlightAssembly,
   createBeveledTaillightAssembly,
+  createCockpitScreenMesh,
   createEngineBayAssembly,
   createExtrudedProfile,
   createHeadlightBeamMesh,
@@ -2661,6 +2662,36 @@ export function buildFormulaCar(
   headrest.position.set(0, gc + 0.46, -0.22);
   cockpitGroup.add(headrest);
 
+  if (!cityMode) {
+    // Side cockpit FIA foam headrest cheeks + 6-point racing harness + aluminum pedal box
+    [-1, 1].forEach((side) => {
+      const cheekPad = new THREE.Mesh(
+        createRoundedBoxGeo(0.055, 0.13, 0.26, 0.02, 2, 6),
+        mats.secondary,
+      );
+      cheekPad.position.set(side * 0.155, gc + 0.47, -0.10);
+      const harnessStrap = new THREE.Mesh(
+        createRoundedBoxGeo(0.046, 0.24, 0.018, 0.005, 1, 4),
+        mats.accent,
+      );
+      harnessStrap.position.set(side * 0.078, gc + 0.32, -0.06);
+      harnessStrap.rotation.x = -0.52;
+      const pedal = new THREE.Mesh(
+        createRoundedBoxGeo(0.055, 0.095, 0.014, 0.005, 1, 4),
+        mats.alloy,
+      );
+      pedal.position.set(side * 0.068, gc + 0.16, 0.54);
+      pedal.rotation.x = -0.35;
+      cockpitGroup.add(cheekPad, harnessStrap, pedal);
+    });
+    const buckle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.028, 0.018, 12).rotateX(Math.PI / 2),
+      mats.chrome,
+    );
+    buckle.position.set(0, gc + 0.24, 0.02);
+    cockpitGroup.add(buckle);
+  }
+
   // Driver Helmet + Tinted Visor cleanly framed inside Halo
   const helmetGrp = new THREE.Group();
   helmetGrp.position.set(0, gc + 0.46, -0.06);
@@ -2677,27 +2708,73 @@ export function buildFormulaCar(
   helmetGrp.add(helmetShell, visor);
   cockpitGroup.add(helmetGrp);
 
-  // Compact F1 Butterfly Steering Wheel tucked inside cockpit below Halo
+  // Compact F1 Butterfly Steering Wheel with Telemetry Display, LED Shift Bar, Rotary Dials & Paddle Shifters
   const f1SteerMount = new THREE.Group();
   f1SteerMount.position.set(0, gc + 0.38, 0.28);
-  f1SteerMount.rotation.x = -0.34;
+  f1SteerMount.rotation.x = 0.28;
   const f1SteerWheel = new THREE.Group();
-  const f1Body = new THREE.Mesh(
-    createRoundedBoxGeo(0.20, 0.105, 0.028, 0.018, 2, 8),
+  const f1Col = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.024, 0.028, 0.14, 12).rotateX(Math.PI / 2),
     mats.trim,
   );
-  f1SteerWheel.add(f1Body);
+  f1Col.position.z = 0.07;
+  const f1Body = new THREE.Mesh(
+    createRoundedBoxGeo(0.21, 0.112, 0.028, 0.018, 2, 8),
+    mats.trim,
+  );
+  f1SteerWheel.add(f1Col, f1Body);
   [-1, 1].forEach((side) => {
     const grip = new THREE.Mesh(
-      createRoundedBoxGeo(0.032, 0.095, 0.034, 0.012, 2, 6),
+      createRoundedBoxGeo(0.034, 0.098, 0.036, 0.012, 2, 6),
       mats.interior,
     );
-    grip.position.set(side * 0.088, -0.005, 0);
+    grip.position.set(side * 0.092, -0.004, 0);
     f1SteerWheel.add(grip);
+
+    if (!cityMode) {
+      const paddle = new THREE.Mesh(
+        createRoundedBoxGeo(0.044, 0.026, 0.008, 0.003, 1, 4),
+        mats.alloy,
+      );
+      paddle.position.set(side * 0.056, 0.012, 0.022);
+      paddle.rotation.y = side * 0.16;
+      const thumbBtn = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.007, 0.007, 0.012, 8).rotateX(Math.PI / 2),
+        side < 0 ? mats.sirenRed : mats.sirenBlue,
+      );
+      thumbBtn.position.set(side * 0.064, 0.024, -0.015);
+      f1SteerWheel.add(paddle, thumbBtn);
+    }
   });
-  const f1Screen = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.048, 0.032), mats.sirenBlue);
-  f1Screen.position.set(0, 0.012, -0.004);
-  f1SteerWheel.add(f1Screen);
+  const f1Bezel = new THREE.Mesh(
+    createRoundedBoxGeo(0.106, 0.054, 0.010, 0.004, 1, 4),
+    mats.grille,
+  );
+  f1Bezel.position.set(0, 0.014, -0.013);
+  const f1Screen = createCockpitScreenMesh(0.094, 0.042, mats.dashCluster, 0);
+  f1Screen.position.set(0, 0.014, -0.019);
+  f1SteerWheel.add(f1Bezel, f1Screen);
+
+  if (!cityMode) {
+    // Top progressive RPM LED shift-light strip + 3 lower rotary ERS / Brake-Bias / Diff dials
+    [-0.036, -0.018, 0, 0.018, 0.036].forEach((lx, idx) => {
+      const led = new THREE.Mesh(
+        new THREE.BoxGeometry(0.011, 0.006, 0.008),
+        idx < 2 ? mats.sirenBlue : idx === 2 ? mats.sirenAmber : mats.sirenRed,
+      );
+      led.position.set(lx, 0.046, -0.016);
+      f1SteerWheel.add(led);
+    });
+    [-0.034, 0, 0.034].forEach((dx, idx) => {
+      const dial = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.010, 0.011, 0.012, 10).rotateX(Math.PI / 2),
+        idx === 0 ? mats.sirenRed : idx === 1 ? mats.sirenAmber : mats.chrome,
+      );
+      dial.position.set(dx, -0.026, -0.016);
+      f1SteerWheel.add(dial);
+    });
+  }
+
   f1SteerMount.add(f1SteerWheel);
   cockpitGroup.add(f1SteerMount);
   animated.steeringWheels.push(f1SteerWheel);

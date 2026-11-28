@@ -2,7 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VehicleConcept } from '../types/vehicle';
 import { createVehicleMaterials } from './materials';
-import { BuildVehicleOptions, BuiltVehicle, OpenablePart } from './builders/types';
+import {
+  applySmoothShading,
+  BuildVehicleOptions,
+  BuiltVehicle,
+  OpenablePart,
+  SmoothShadingOptions,
+} from './builders/types';
 import { buildStandardWheeledVehicle } from './builders/wheeledVehicles';
 import {
   buildAircraftOrHovercraft,
@@ -11,7 +17,8 @@ import {
 } from './builders/specialVehicles';
 import { buildBicycleVehicle } from './builders/bicycleVehicles';
 
-export type { BuiltVehicle, BuildVehicleOptions, OpenablePart };
+export { applySmoothShading };
+export type { BuiltVehicle, BuildVehicleOptions, OpenablePart, SmoothShadingOptions };
 
 const _invRoot = new THREE.Matrix4();
 const _relMat = new THREE.Matrix4();
@@ -328,6 +335,9 @@ export function buildCraftedVehicle(
   } else {
     group = buildStandardWheeledVehicle(v, mats, animated, livery, wheelStyle, cityMode);
   }
+
+  // Recompute smooth vertex normals across all curved and beveled geometries before subtree merging
+  applySmoothShading(group, { creaseAngleDeg: 46 });
 
   const skipCityShadow =
     arch === 'helicopter' ||

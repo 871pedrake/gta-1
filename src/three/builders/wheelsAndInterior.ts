@@ -4,6 +4,7 @@ import { VehicleMaterialSet } from '../materials';
 import {
   BuiltVehicle,
   createAerodynamicMirror,
+  createCockpitScreenMesh,
   createRoundedBoxGeo,
   createSculptedPanelGeo,
   enableShadows,
@@ -533,6 +534,7 @@ export interface InteriorStyleOptions {
   archetype?: string;
   maxSpeedKmh?: number;
   category?: string;
+  omitHeaderTrim?: boolean;
 }
 
 export function buildVisibleInterior(
@@ -649,6 +651,19 @@ export function buildVisibleInterior(
       );
       bridgeTrim.rotation.x = bridge.rotation.x;
       interior.add(bridgeTrim);
+
+      // Padded knee bolsters flanking the center console bridge
+      const kneeBolster = new THREE.Mesh(
+        createRoundedBoxGeo(0.034, 0.072, Math.min(0.22, bridgeLen * 0.72), 0.014, 2, 6),
+        mats.interior,
+      );
+      kneeBolster.position.set(
+        side * (consoleW * 0.56),
+        bridge.position.y - 0.008,
+        bridge.position.z - 0.01,
+      );
+      kneeBolster.rotation.x = bridge.rotation.x;
+      interior.add(kneeBolster);
     });
   }
 
@@ -767,6 +782,36 @@ export function buildVisibleInterior(
   firewallBulkhead.position.set(0, fwHeight * 0.5 + 0.015, fwZ);
   interior.add(firewallBulkhead);
 
+  // Inner cabin body trim: upholstered rocker sill liners, front footwell kick panels & driver dead-pedal
+  if (!cityMode) {
+    const kickH = Math.max(0.18, dashY + 0.01);
+    [-1, 1].forEach((side) => {
+      const innerSill = new THREE.Mesh(
+        createRoundedBoxGeo(0.048, 0.088, innerL * 0.94, 0.016, 2, 6),
+        mats.trim,
+      );
+      innerSill.position.set(side * (innerW * 0.485), 0.052, 0);
+      interior.add(innerSill);
+
+      const kickPanel = new THREE.Mesh(
+        createRoundedBoxGeo(0.042, kickH, 0.30, 0.014, 2, 6),
+        mats.trim,
+      );
+      kickPanel.position.set(side * (dashFullW * 0.47), kickH * 0.5 + 0.02, dashZ + 0.02);
+      interior.add(kickPanel);
+    });
+
+    if (!isBuggy) {
+      const deadPedal = new THREE.Mesh(
+        createRoundedBoxGeo(0.056, 0.13, 0.016, 0.005, 1, 6),
+        mats.alloy,
+      );
+      deadPedal.position.set(-innerW * 0.385, 0.108, dashZ + 0.045);
+      deadPedal.rotation.x = -0.52;
+      interior.add(deadPedal);
+    }
+  }
+
   // Sloped upper defroster cowl deck bridging smoothly from dashPad forward under the windshield base
   const cowlStartZ = dashZ + 0.04;
   const cowlEndZ = Math.max(cowlStartZ + 0.10, cabLen * 0.50);
@@ -797,127 +842,212 @@ export function buildVisibleInterior(
     interior.add(defrostGrille);
   }
 
-  if (!cityMode && isLuxury) {
-    // Sweeping horizontal luxury inlay strip across passenger dash
+  if (!cityMode) {
+    // Sweeping horizontal dash inlay strip + glovebox door + 4 climate vents + rotary HVAC dials on ALL cars
+    const dashFrontZ = dashZ - 0.141;
     const dashInlay = new THREE.Mesh(
-      createRoundedBoxGeo(innerW * 0.86, 0.020, 0.022, 0.008, 2, 6),
-      isHighSpeed ? mats.accent : mats.chrome,
+      createRoundedBoxGeo(innerW * 0.88, 0.018, 0.016, 0.006, 2, 6),
+      isLuxury ? (isHighSpeed ? mats.accent : mats.chrome) : mats.secondary,
     );
-    dashInlay.position.set(0, dashY + 0.015, dashZ - 0.124);
+    dashInlay.position.set(0, dashY + 0.038, dashFrontZ + 0.004);
     interior.add(dashInlay);
 
-    // 4 Satin-chrome turbine/linear climate air vents + center lower climate button strip
-    [-innerW * 0.38, -innerW * 0.06, innerW * 0.06, innerW * 0.38].forEach((vx) => {
+    if (isLuxury) {
+      const ambientPipe = new THREE.Mesh(
+        new THREE.BoxGeometry(innerW * 0.84, 0.005, 0.008),
+        isHighSpeed ? mats.sirenRed : mats.sirenBlue,
+      );
+      ambientPipe.position.set(0, dashY + 0.024, dashFrontZ - 0.002);
+      interior.add(ambientPipe);
+    }
+
+    // Passenger sculpted glovebox door, metallic latch & badge
+    const gloveDoor = new THREE.Mesh(
+      createRoundedBoxGeo(innerW * 0.30, 0.088, 0.016, 0.007, 2, 6),
+      mats.secondary,
+    );
+    gloveDoor.position.set(innerW * 0.25, dashY - 0.036, dashFrontZ);
+    const gloveLatch = new THREE.Mesh(
+      createRoundedBoxGeo(0.044, 0.014, 0.012, 0.004, 1, 4),
+      mats.chrome,
+    );
+    gloveLatch.position.set(innerW * 0.16, dashY - 0.006, dashFrontZ - 0.006);
+    interior.add(gloveDoor, gloveLatch);
+
+    // 4 Satin-chrome turbine/linear climate air vents + center lower rotary HVAC dials & hazard switch
+    [-innerW * 0.38, -innerW * 0.068, innerW * 0.068, innerW * 0.38].forEach((vx) => {
       const ventFrame = new THREE.Mesh(
-        createRoundedBoxGeo(0.072, 0.032, 0.020, 0.008, 2, 6),
+        createRoundedBoxGeo(0.070, 0.032, 0.018, 0.007, 2, 6),
         mats.chrome,
       );
-      ventFrame.position.set(vx, dashY + 0.015, dashZ - 0.128);
-      const ventLouvers = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.018, 0.023), mats.grille);
-      ventLouvers.position.copy(ventFrame.position);
+      ventFrame.position.set(vx, dashY + 0.038, dashFrontZ);
+      const ventLouvers = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.018, 0.020), mats.grille);
+      ventLouvers.position.set(vx, dashY + 0.038, dashFrontZ - 0.001);
       interior.add(ventFrame, ventLouvers);
     });
 
     const climateStrip = new THREE.Mesh(
-      createRoundedBoxGeo(innerW * 0.24, 0.030, 0.022, 0.008, 2, 6),
+      createRoundedBoxGeo(innerW * 0.25, 0.036, 0.018, 0.007, 2, 6),
       mats.grille,
     );
-    climateStrip.position.set(0, dashY - 0.032, dashZ - 0.128);
+    climateStrip.position.set(0, dashY - 0.012, dashFrontZ);
     interior.add(climateStrip);
+
+    [-0.056, 0.056].forEach((dx) => {
+      const hvacDial = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.013, 0.014, 0.016, 12).rotateX(Math.PI / 2),
+        mats.chrome,
+      );
+      hvacDial.position.set(dx, dashY - 0.012, dashFrontZ - 0.009);
+      interior.add(hvacDial);
+    });
+    const hazardBtn = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.014, 0.012), mats.sirenRed);
+    hazardBtn.position.set(0, dashY - 0.012, dashFrontZ - 0.009);
+    interior.add(hazardBtn);
   }
 
-  // Hooded Driver Binnacle OR Recessed Dual-Screen Glass Cockpit under Sculpted Visor Brow
+  // Hooded Driver Binnacle & Infotainment Screens cleanly raised ABOVE dashPad (dashPad top = dashY + 0.109)
+  const isHovercraft = arch === 'hovercraft';
   if (!cityMode && isLuxury) {
     const glassHousing = new THREE.Mesh(
-      createRoundedBoxGeo(innerW * 0.60, 0.092, 0.024, 0.012, 2, 8),
+      createRoundedBoxGeo(innerW * 0.62, 0.094, 0.028, 0.010, 2, 8),
       mats.grille,
     );
-    glassHousing.position.set(-innerW * 0.06, dashY + 0.088, dashZ - 0.095);
-    glassHousing.rotation.x = -0.10;
+    glassHousing.position.set(-innerW * 0.06, dashY + 0.150, dashZ - 0.118);
+    glassHousing.rotation.x = 0.08;
     interior.add(glassHousing);
 
     const dashBrow = new THREE.Mesh(
-      createRoundedBoxGeo(innerW * 0.64, 0.028, 0.095, 0.012, 2, 8),
+      createRoundedBoxGeo(innerW * 0.66, 0.024, 0.088, 0.010, 2, 8),
       mats.secondary,
     );
-    dashBrow.position.set(-innerW * 0.06, dashY + 0.132, dashZ - 0.075);
+    dashBrow.position.set(-innerW * 0.06, dashY + 0.194, dashZ - 0.095);
     interior.add(dashBrow);
 
-    // Left Digital Instrument Cluster + twin illuminated dial rings
-    const clusterScreen = new THREE.Mesh(
-      createRoundedBoxGeo(innerW * 0.23, 0.064, 0.014, 0.006, 2, 6),
-      mats.sirenBlue,
+    // Left Illuminated Instrument Cluster with Speedo/RPM artwork + Chrome/Red Bezel Rings
+    const clusterPanelGrp = new THREE.Group();
+    clusterPanelGrp.position.set(-innerW * 0.21, dashY + 0.150, dashZ - 0.128);
+    clusterPanelGrp.rotation.x = 0.08;
+    const clusterBezel = new THREE.Mesh(
+      createRoundedBoxGeo(innerW * 0.25, 0.076, 0.012, 0.005, 2, 6),
+      mats.trim,
     );
-    clusterScreen.position.set(-innerW * 0.21, dashY + 0.088, dashZ - 0.104);
-    clusterScreen.rotation.x = -0.10;
-    interior.add(clusterScreen);
+    const clusterScreen = createCockpitScreenMesh(
+      innerW * 0.23,
+      0.064,
+      isHovercraft ? mats.dashMarine : mats.dashCluster,
+      0,
+    );
+    clusterScreen.position.set(0, 0, -0.0075);
+    clusterPanelGrp.add(clusterBezel, clusterScreen);
 
     [-0.048, 0.048].forEach((gx) => {
       const dial = new THREE.Mesh(
-        new THREE.TorusGeometry(0.020, 0.004, 8, 18),
+        new THREE.TorusGeometry(0.021, 0.0032, 8, 20),
         isHighSpeed ? mats.sirenRed : mats.chrome,
       );
-      dial.position.set(-innerW * 0.21 + gx, dashY + 0.088, dashZ - 0.114);
-      interior.add(dial);
+      dial.position.set(gx, 0, -0.0085);
+      clusterPanelGrp.add(dial);
     });
+    interior.add(clusterPanelGrp);
 
-    // Right Wide Infotainment Display angled slightly toward driver
-    const infoScreen = new THREE.Mesh(
-      createRoundedBoxGeo(innerW * 0.29, 0.068, 0.014, 0.008, 2, 8),
-      mats.sirenBlue,
+    // Right Wide Infotainment / GPS Map Display angled cleanly toward driver
+    const infoPanelGrp = new THREE.Group();
+    infoPanelGrp.position.set(innerW * 0.08, dashY + 0.150, dashZ - 0.128);
+    infoPanelGrp.rotation.order = 'YXZ';
+    infoPanelGrp.rotation.set(0.08, 0.10, 0);
+    const infoHousing = new THREE.Mesh(
+      createRoundedBoxGeo(innerW * 0.30, 0.078, 0.016, 0.008, 2, 8),
+      mats.chrome,
     );
-    infoScreen.position.set(innerW * 0.08, dashY + 0.088, dashZ - 0.108);
-    infoScreen.rotation.x = -0.10;
-    infoScreen.rotation.y = 0.10;
-    interior.add(infoScreen);
+    const infoScreen = createCockpitScreenMesh(
+      innerW * 0.28,
+      0.066,
+      isHovercraft ? mats.dashMarine : mats.dashInfo,
+      0,
+    );
+    infoScreen.position.set(0, 0, -0.0095);
+    infoPanelGrp.add(infoHousing, infoScreen);
+    interior.add(infoPanelGrp);
 
     if (isHighSpeed) {
       const startBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.016, 12), mats.sirenRed);
       startBtn.rotation.x = Math.PI / 2;
-      startBtn.position.set(-innerW * 0.11, dashY + 0.02, dashZ - 0.132);
+      startBtn.position.set(-innerW * 0.125, dashY + 0.036, dashZ - 0.146);
       interior.add(startBtn);
     }
   } else {
     const binnacle = new THREE.Mesh(
-      createRoundedBoxGeo(innerW * 0.30, 0.082, 0.13, 0.028, 3, 10),
+      createRoundedBoxGeo(innerW * 0.34, 0.105, 0.135, 0.024, 3, 10),
       mats.grille,
     );
-    binnacle.position.set(-innerW * 0.26, dashY + 0.095, dashZ - 0.02);
+    binnacle.position.set(-innerW * 0.26, dashY + 0.142, dashZ - 0.066);
     interior.add(binnacle);
 
     if (!cityMode) {
-      [-0.055, 0.055].forEach((gx, idx) => {
-        const dialRing = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0045, 8, 16), mats.sirenBlue);
-        dialRing.position.set(-innerW * 0.26 + gx, dashY + 0.095, dashZ - 0.086);
-        const dialBack = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.006, 14).rotateX(Math.PI / 2), mats.trim);
-        dialBack.position.set(-innerW * 0.26 + gx, dashY + 0.095, dashZ - 0.084);
-        const needle = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.016, 0.005), mats.sirenRed);
-        needle.position.set(-innerW * 0.26 + gx + 0.004, dashY + 0.098, dashZ - 0.088);
-        needle.rotation.z = idx === 0 ? -0.65 : 0.45;
-        interior.add(dialRing, dialBack, needle);
+      const clusterGrp = new THREE.Group();
+      clusterGrp.position.set(-innerW * 0.26, dashY + 0.148, dashZ - 0.136);
+      clusterGrp.rotation.x = 0.08;
+      const clusterBezel = new THREE.Mesh(
+        createRoundedBoxGeo(innerW * 0.27, 0.076, 0.012, 0.005, 2, 6),
+        mats.trim,
+      );
+      const clusterScreen = createCockpitScreenMesh(
+        innerW * 0.25,
+        0.066,
+        isHovercraft ? mats.dashMarine : mats.dashCluster,
+        0,
+      );
+      clusterScreen.position.set(0, 0, -0.0075);
+      clusterGrp.add(clusterBezel, clusterScreen);
+
+      [-0.054, 0.054].forEach((gx) => {
+        const dialRing = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.0035, 8, 18), mats.chrome);
+        dialRing.position.set(gx, 0, -0.0085);
+        clusterGrp.add(dialRing);
       });
+      interior.add(clusterGrp);
     }
 
+    // Floating Center Tablet Infotainment mounted cleanly on pedestal stalk above dashPad
+    const tabletStalk = new THREE.Mesh(
+      createRoundedBoxGeo(0.075, 0.045, 0.032, 0.008, 2, 6),
+      mats.trim,
+    );
+    tabletStalk.position.set(0, dashY + 0.114, dashZ - 0.086);
+    interior.add(tabletStalk);
+
+    const infoPanelGrp = new THREE.Group();
+    infoPanelGrp.position.set(0, dashY + 0.156, dashZ - 0.116);
+    infoPanelGrp.rotation.x = 0.10;
     const infoFrame = new THREE.Mesh(
-      createRoundedBoxGeo(0.22, 0.092, 0.022, 0.01, 2, 8),
+      createRoundedBoxGeo(0.225, 0.090, 0.018, 0.008, 2, 8),
       mats.grille,
     );
-    infoFrame.position.set(0, dashY + 0.092, dashZ - 0.098);
-    infoFrame.rotation.x = -0.12;
-    const infoScreen = new THREE.Mesh(
-      createRoundedBoxGeo(0.19, 0.070, 0.014, 0.008, 2, 6),
-      mats.sirenBlue,
+    const infoScreen = createCockpitScreenMesh(
+      0.20,
+      0.072,
+      isHovercraft ? mats.dashMarine : mats.dashInfo,
+      0,
     );
-    infoScreen.position.set(0, dashY + 0.092, dashZ - 0.106);
-    infoScreen.rotation.x = -0.12;
-    interior.add(infoFrame, infoScreen);
+    infoScreen.position.set(0, 0, -0.0105);
+    infoPanelGrp.add(infoFrame, infoScreen);
+    interior.add(infoPanelGrp);
   }
 
-  // 4. Sculpted Steering Column + D-Ring / 3-Spoke Sport Wheel + F1 Paddle Shifters
+  // 4. Sculpted Steering Column + Turn/Wiper Stalks + D-Ring / 3-Spoke Sport Wheel + F1 Paddle Shifters
   const col = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.25, 12), mats.trim);
   col.position.set(-innerW * 0.26, dashY + 0.045, dashZ - 0.13);
   col.rotation.x = 1.05;
   interior.add(col);
+  if (!cityMode) {
+    [-1, 1].forEach((ss) => {
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.007, 0.095, 8), mats.trim);
+      stalk.rotation.z = Math.PI / 2 - ss * 0.16;
+      stalk.position.set(-innerW * 0.26 + ss * 0.062, dashY + 0.088, dashZ - 0.185);
+      interior.add(stalk);
+    });
+  }
 
   const steerMount = new THREE.Group();
   steerMount.position.set(-innerW * 0.26, dashY + 0.105, dashZ - 0.225);
@@ -1198,11 +1328,62 @@ export function buildVisibleInterior(
       }
     }
 
+    if (!cityMode) {
+      // Metallic floor slide rails, side recline paddle & 3-point shoulder seatbelt + buckle latch
+      [-0.125, 0.125].forEach((rx) => {
+        const slideRail = new THREE.Mesh(
+          new THREE.BoxGeometry(0.018, 0.022, 0.40),
+          mats.grille,
+        );
+        slideRail.position.set(rx, 0.014, -0.01);
+        const railCap = new THREE.Mesh(
+          new THREE.BoxGeometry(0.014, 0.010, 0.38),
+          mats.chrome,
+        );
+        railCap.position.set(rx, 0.026, -0.01);
+        seatGroup.add(slideRail, railCap);
+      });
+
+      const reclineLever = new THREE.Mesh(
+        createRoundedBoxGeo(0.020, 0.022, 0.085, 0.006, 1, 4),
+        mats.trim,
+      );
+      reclineLever.position.set(side * (seatW * 0.48), 0.072, -0.04);
+      reclineLever.rotation.x = 0.25;
+      seatGroup.add(reclineLever);
+
+      const buckleStalk = new THREE.Mesh(
+        createRoundedBoxGeo(0.024, 0.068, 0.032, 0.006, 1, 4),
+        mats.trim,
+      );
+      buckleStalk.position.set(-side * (seatW * 0.46), 0.115, -0.075);
+      buckleStalk.rotation.x = 0.22;
+      const buckleBtn = new THREE.Mesh(
+        new THREE.BoxGeometry(0.018, 0.014, 0.020),
+        mats.sirenRed,
+      );
+      buckleBtn.position.set(-side * (seatW * 0.46), 0.148, -0.068);
+      seatGroup.add(buckleStalk, buckleBtn);
+
+      if (!isBuggy) {
+        const beltWebbing = makeBeamBetween(
+          new THREE.Vector3(side * (seatW * 0.31), 0.11 + maxSeatBackH * 0.78, -0.175),
+          new THREE.Vector3(-side * (seatW * 0.35), 0.135, -0.045),
+          0.032,
+          0.008,
+          isHighSpeed ? mats.accent : mats.trim,
+          new THREE.Vector3(0, 0.2, 0.95),
+          0.002,
+        );
+        seatGroup.add(beltWebbing);
+      }
+    }
+
     seatGroup.position.set(side * (innerW * 0.27), 0.02, seatZ);
     interior.add(seatGroup);
   });
 
-  // 6. Sculpted Rear Luxury Seats (Contoured Outboard Seats + Center Folding Console on 4+ seaters)
+  // 6. Sculpted Rear Luxury Seats + Inner Rear Quarter Trim + Bulkhead Wall
   if (seatsCount >= 4 && innerL > 1.32) {
     const rearBench = new THREE.Mesh(
       createRoundedBoxGeo(innerW * 0.88, 0.13, 0.42, 0.04, cityMode ? 2 : 3, 10),
@@ -1218,6 +1399,55 @@ export function buildVisibleInterior(
     rearBack.position.set(0, 0.10 + maxSeatBackH * 0.42, -innerL * 0.44);
     rearBack.rotation.x = -0.18;
     interior.add(rearBack);
+
+    if (!cityMode) {
+      // Rear seatback carpeted bulkhead + upholstered rear quarter walls, armrests, speakers & belts
+      const rearBackCarpet = new THREE.Mesh(
+        new THREE.BoxGeometry(innerW * 0.88, maxSeatBackH * 0.82, 0.03),
+        mats.grille,
+      );
+      rearBackCarpet.position.set(0, 0.10 + maxSeatBackH * 0.41, -innerL * 0.50);
+      rearBackCarpet.rotation.x = -0.18;
+      interior.add(rearBackCarpet);
+
+      const qPanelH = Math.max(0.18, tubDepth * 0.92);
+      [-1, 1].forEach((rs) => {
+        const qPanel = new THREE.Mesh(
+          createRoundedBoxGeo(0.038, qPanelH, innerL * 0.34, 0.014, 2, 6),
+          mats.trim,
+        );
+        qPanel.position.set(rs * (innerW * 0.488), qPanelH * 0.5 + 0.02, -innerL * 0.33);
+        const qArmrest = new THREE.Mesh(
+          createRoundedBoxGeo(0.036, 0.034, innerL * 0.22, 0.012, 2, 6),
+          mats.interior,
+        );
+        qArmrest.position.set(rs * (innerW * 0.462), Math.max(0.16, qPanelH * 0.62), -innerL * 0.31);
+        const qSpeaker = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.048, 0.048, 0.014, 12),
+          mats.grille,
+        );
+        qSpeaker.rotation.z = Math.PI / 2;
+        qSpeaker.position.set(rs * (innerW * 0.466), Math.max(0.12, qPanelH * 0.36), -innerL * 0.25);
+        const qSpeakerRing = new THREE.Mesh(
+          new THREE.TorusGeometry(0.048, 0.005, 6, 14),
+          mats.chrome,
+        );
+        qSpeakerRing.rotation.y = Math.PI / 2;
+        qSpeakerRing.position.set(rs * (innerW * 0.458), Math.max(0.12, qPanelH * 0.36), -innerL * 0.25);
+        interior.add(qPanel, qArmrest, qSpeaker, qSpeakerRing);
+
+        const rearBelt = makeBeamBetween(
+          new THREE.Vector3(rs * (innerW * 0.38), 0.12 + maxSeatBackH * 0.74, -innerL * 0.46),
+          new THREE.Vector3(rs * (innerW * 0.15), 0.15, -innerL * 0.29),
+          0.030,
+          0.008,
+          isHighSpeed ? mats.accent : mats.trim,
+          new THREE.Vector3(0, 0.2, 0.95),
+          0.002,
+        );
+        interior.add(rearBelt);
+      });
+    }
 
     if (!cityMode && isLuxury) {
       [-1, 1].forEach((rs) => {
@@ -1252,28 +1482,68 @@ export function buildVisibleInterior(
         interior.add(hr);
       });
     }
+  } else if (!cityMode) {
+    // 2-Seater / Compact rear cabin carpeted bulkhead wall + cross-brace + subwoofer grilles
+    const rearWallH = Math.max(0.22, tubDepth * 0.94);
+    const rearWall = new THREE.Mesh(
+      createRoundedBoxGeo(innerW * 0.90, rearWallH, 0.045, 0.014, 2, 6),
+      mats.grille,
+    );
+    rearWall.position.set(0, rearWallH * 0.5 + 0.02, -innerL * 0.46);
+    const crossBrace = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.016, 0.016, innerW * 0.84, 10),
+      isHighSpeed ? mats.accent : mats.chrome,
+    );
+    crossBrace.rotation.z = Math.PI / 2;
+    crossBrace.position.set(0, rearWallH * 0.82, -innerL * 0.43);
+    interior.add(rearWall, crossBrace);
+
+    [-innerW * 0.24, innerW * 0.24].forEach((sx) => {
+      const subRing = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.007, 6, 16), mats.chrome);
+      subRing.position.set(sx, rearWallH * 0.45, -innerL * 0.434);
+      const subCone = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.046, 0.016, 14), mats.trim);
+      subCone.rotation.x = Math.PI / 2;
+      subCone.position.set(sx, rearWallH * 0.45, -innerL * 0.438);
+      interior.add(subRing, subCone);
+    });
   }
 
   // 7. Interior Rear-View Mirror, Sun Visors & Soft Cabin Ambient Light (Closed Studio Cars)
   if (!isOpenTop) {
-    const rvMirror = new THREE.Mesh(
-      createRoundedBoxGeo(0.18, 0.05, 0.032, 0.012, 2, 8),
-      mats.grille,
-    );
-    rvMirror.position.set(0, totalH * 0.82, innerL * 0.30);
-    interior.add(rvMirror);
+    if (!interiorStyle.omitHeaderTrim) {
+      const rvMirror = new THREE.Mesh(
+        createRoundedBoxGeo(0.18, 0.05, 0.032, 0.012, 2, 8),
+        mats.grille,
+      );
+      rvMirror.position.set(0, totalH * 0.82, innerL * 0.30);
+      interior.add(rvMirror);
+
+      if (!cityMode) {
+        [-0.25, 0.25].forEach((vx) => {
+          const visor = new THREE.Mesh(
+            createRoundedBoxGeo(innerW * 0.34, 0.075, 0.018, 0.01, 2, 6),
+            mats.secondary,
+          );
+          visor.position.set(vx * innerW, totalH * 0.94, innerL * 0.27);
+          visor.rotation.x = 0.22;
+          interior.add(visor);
+        });
+
+        const overheadConsole = new THREE.Mesh(
+          createRoundedBoxGeo(0.18, 0.032, 0.16, 0.01, 2, 6),
+          mats.trim,
+        );
+        overheadConsole.position.set(0, totalH * 0.95, innerL * 0.22);
+        const domeLens = new THREE.Mesh(
+          createRoundedBoxGeo(0.11, 0.016, 0.06, 0.006, 2, 6),
+          mats.headlight,
+        );
+        domeLens.position.set(0, totalH * 0.935, innerL * 0.18);
+        interior.add(overheadConsole, domeLens);
+      }
+    }
 
     if (!cityMode) {
-      [-0.25, 0.25].forEach((vx) => {
-        const visor = new THREE.Mesh(
-          createRoundedBoxGeo(innerW * 0.34, 0.075, 0.018, 0.01, 2, 6),
-          mats.secondary,
-        );
-        visor.position.set(vx * innerW, totalH * 0.94, innerL * 0.27);
-        visor.rotation.x = 0.22;
-        interior.add(visor);
-      });
-
       const cabinAmbient = new THREE.PointLight(0xf1f5f9, 0.65, 2.0, 1.8);
       cabinAmbient.position.set(0, totalH * 0.84, innerL * 0.05);
       interior.add(cabinAmbient);
@@ -1405,14 +1675,27 @@ export function createSideDoorGroup(
   handleBase.position.set(spec.side * (skinThick * 0.47 + hSurfaceDx), -spec.doorHeight * 0.22, -spec.doorLen * 0.78 - 0.056);
   pivot.add(handlePocket, handle, handleBase);
 
-  // Finished interior door card (quilted upper insert, metallic inlay strip, armrest, chrome latch & speaker ring)
+  // Finished interior door card (shoulder bolster, stitched center insert, inlay strip, armrest + switches, pocket, latch & speaker ring)
   if (!cityMode) {
     const card = new THREE.Mesh(
-      createRoundedBoxGeo(0.03, spec.doorHeight * 0.84, spec.doorLen * 0.92, 0.02, 2, 8),
+      createRoundedBoxGeo(0.03, spec.doorHeight * 0.86, spec.doorLen * 0.92, 0.02, 2, 8),
       mats.trim,
     );
     card.position.set(-spec.side * (skinThick * 0.42), -spec.doorHeight * 0.48, -spec.doorLen * 0.5);
     pivot.add(card);
+
+    const upperBolster = new THREE.Mesh(
+      createRoundedBoxGeo(0.032, 0.056, spec.doorLen * 0.88, 0.014, 2, 6),
+      mats.secondary,
+    );
+    upperBolster.position.set(-spec.side * (skinThick * 0.46), -spec.doorHeight * 0.11, -spec.doorLen * 0.5);
+
+    const centerInsert = new THREE.Mesh(
+      createRoundedBoxGeo(0.018, spec.doorHeight * 0.24, spec.doorLen * 0.68, 0.010, 2, 6),
+      mats.interior,
+    );
+    centerInsert.position.set(-spec.side * (skinThick * 0.54), -spec.doorHeight * 0.26, -spec.doorLen * 0.5);
+    pivot.add(upperBolster, centerInsert);
 
     const inlayTrim = new THREE.Mesh(
       new THREE.BoxGeometry(0.016, 0.018, spec.doorLen * 0.78),
@@ -1432,8 +1715,26 @@ export function createSideDoorGroup(
       createRoundedBoxGeo(0.048, 0.045, spec.doorLen * 0.52, 0.015, 2, 6),
       mats.interior,
     );
-    armrest.position.set(-spec.side * (skinThick * 0.65), -spec.doorHeight * 0.36, -spec.doorLen * 0.52);
-    pivot.add(armrest);
+    armrest.position.set(-spec.side * (skinThick * 0.65), -spec.doorHeight * 0.38, -spec.doorLen * 0.52);
+    const switchBezel = new THREE.Mesh(
+      createRoundedBoxGeo(0.034, 0.014, 0.11, 0.004, 1, 4),
+      mats.grille,
+    );
+    switchBezel.position.set(-spec.side * (skinThick * 0.72), -spec.doorHeight * 0.34, -spec.doorLen * 0.36);
+    const grabGrip = new THREE.Mesh(
+      createRoundedBoxGeo(0.028, 0.095, 0.024, 0.008, 2, 6),
+      mats.chrome,
+    );
+    grabGrip.position.set(-spec.side * (skinThick * 0.68), -spec.doorHeight * 0.31, -spec.doorLen * 0.45);
+    grabGrip.rotation.x = 0.22;
+    pivot.add(armrest, switchBezel, grabGrip);
+
+    const mapPocket = new THREE.Mesh(
+      createRoundedBoxGeo(0.030, spec.doorHeight * 0.16, spec.doorLen * 0.42, 0.010, 2, 6),
+      mats.grille,
+    );
+    mapPocket.position.set(-spec.side * (skinThick * 0.56), -spec.doorHeight * 0.72, -spec.doorLen * 0.60);
+    pivot.add(mapPocket);
 
     const speaker = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.015, 14), mats.grille);
     speaker.rotation.z = Math.PI / 2;
@@ -1618,7 +1919,7 @@ export function buildSculptedCabin(
     false,
     interiorDropY,
     cityMode,
-    interiorStyle,
+    { ...interiorStyle, omitHeaderTrim: true },
     animated,
   );
   interior.position.y = -interiorDropY;
@@ -1688,6 +1989,48 @@ export function buildSculptedCabin(
   const roofMesh = new THREE.Mesh(roofGeo, mats.body);
   roofMesh.position.set(0, cabinHeight - (useCurvedRoof ? 0.022 : 0.012), roofCenterZ);
   cabin.add(roofMesh);
+
+  // 2B. Interior Sculpted Roof Headliner (Forro de Teto) tucked cleanly inside roofMesh
+  if (!cityMode) {
+    const headlinerY = cabinHeight - (useCurvedRoof ? 0.044 : 0.036);
+    if (!panoramic) {
+      const hlGeo = createSculptedPanelGeo(
+        topW * 0.78,
+        0.022,
+        Math.max(0.28, roofLen * 0.88),
+        6,
+        2,
+        8,
+        0.008,
+        (p, idx, hx) => {
+          const nx = THREE.MathUtils.clamp(Math.abs(p.getX(idx)) / Math.max(0.1, hx), 0, 1);
+          p.setY(idx, p.getY(idx) + (latCamber * 0.44) * Math.cos(nx * Math.PI * 0.5));
+        },
+      );
+      const headliner = new THREE.Mesh(hlGeo, mats.interior);
+      headliner.position.set(0, headlinerY, roofCenterZ);
+      cabin.add(headliner);
+    } else {
+      // Front/rear headliner headers + side cantrail rails framing panoramic glass
+      const headerLen = Math.max(0.10, roofLen * 0.13);
+      [fTopZ - headerLen * 0.45, rTopZ + headerLen * 0.45].forEach((hz) => {
+        const hlHeader = new THREE.Mesh(
+          createRoundedBoxGeo(topW * 0.78, 0.020, headerLen, 0.008, 1, 6),
+          mats.interior,
+        );
+        hlHeader.position.set(0, headlinerY, hz);
+        cabin.add(hlHeader);
+      });
+      [-1, 1].forEach((side) => {
+        const hlSide = new THREE.Mesh(
+          createRoundedBoxGeo(0.055, 0.020, Math.max(0.26, roofLen * 0.74), 0.008, 1, 6),
+          mats.interior,
+        );
+        hlSide.position.set(side * (topW * 0.37), headlinerY, roofCenterZ);
+        cabin.add(hlSide);
+      });
+    }
+  }
 
   if (panoramic) {
     const panBezel = new THREE.Mesh(
@@ -1764,6 +2107,72 @@ export function buildSculptedCabin(
           0.010,
         ),
       );
+      if (!cityMode) {
+        cabin.add(
+          makeBeamBetween(
+            new THREE.Vector3(botX * 0.93, 0.0, bZ),
+            new THREE.Vector3(topX * 0.92, cabinHeight - 0.022, bZ),
+            0.052,
+            0.024,
+            mats.trim,
+            sideOut,
+            0.008,
+          ),
+        );
+        const dRing = new THREE.Mesh(
+          createRoundedBoxGeo(0.014, 0.036, 0.028, 0.004, 1, 4),
+          mats.chrome,
+        );
+        dRing.position.set(
+          THREE.MathUtils.lerp(botX * 0.90, topX * 0.89, 0.56),
+          cabinHeight * 0.52,
+          bZ,
+        );
+        cabin.add(dRing);
+      }
+    }
+
+    // Interior A-pillar & C-pillar upholstered cladding, corner tweeters & roof grab handles
+    if (!cityMode) {
+      const aTrim = makeBeamBetween(
+        new THREE.Vector3(botX - side * 0.026, 0.002, fBotZ - 0.030),
+        new THREE.Vector3(topX - side * 0.026, cabinHeight - 0.028, fTopZ - 0.004),
+        0.026,
+        0.022,
+        mats.trim,
+        pillarOut,
+        0.007,
+      );
+      const cTrim = makeBeamBetween(
+        new THREE.Vector3(botX - side * 0.028, 0.002, rBotZ + 0.032),
+        new THREE.Vector3(topX - side * 0.028, cabinHeight - 0.028, rTopZ + 0.004),
+        0.044,
+        0.028,
+        mats.trim,
+        rearOut,
+        0.008,
+      );
+      const tweeter = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.020, 0.022, 0.012, 10),
+        mats.grille,
+      );
+      tweeter.rotation.z = Math.PI / 2;
+      tweeter.position.set(botX - side * 0.036, 0.055, fBotZ - 0.058);
+      cabin.add(aTrim, cTrim, tweeter);
+
+      // Overhead passenger grab handles (alças de teto) along roof cantrail
+      const grabPositions = seatsCount >= 4 && roofLen > 0.92
+        ? [fTopZ - roofLen * 0.28, rTopZ + roofLen * 0.24]
+        : [fTopZ - roofLen * 0.34];
+      grabPositions.forEach((gz) => {
+        const gBar = new THREE.Mesh(
+          createRoundedBoxGeo(0.016, 0.016, 0.135, 0.006, 1, 6),
+          mats.trim,
+        );
+        gBar.position.set(side * (topW * 0.37), cabinHeight - 0.052, gz);
+        gBar.rotation.z = side * 0.35;
+        cabin.add(gBar);
+      });
     }
 
     // Side roof cantrail bridging A-pillar to C-pillar flush with curved roof edge
@@ -1885,9 +2294,21 @@ export function buildSculptedCabin(
   });
 
   if (!cityMode) {
-    // Interior rear-view mirror & twin roof-header sun visors
-    const rvmStem = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.036, 0.022), mats.trim);
-    rvmStem.position.set(0, cabinHeight - 0.044, fTopZ - 0.014);
+    // Overhead dome console with reading map lights + anchored rear-view mirror + sun visors
+    const ohConsole = new THREE.Mesh(
+      createRoundedBoxGeo(0.175, 0.026, 0.14, 0.008, 2, 6),
+      mats.trim,
+    );
+    ohConsole.position.set(0, cabinHeight - 0.044, fTopZ - 0.11);
+    const domeLight = new THREE.Mesh(
+      createRoundedBoxGeo(0.105, 0.012, 0.046, 0.004, 1, 4),
+      mats.headlight,
+    );
+    domeLight.position.set(0, cabinHeight - 0.054, fTopZ - 0.125);
+    cabin.add(ohConsole, domeLight);
+
+    const rvmStem = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.042, 0.022), mats.trim);
+    rvmStem.position.set(0, cabinHeight - 0.040, fTopZ - 0.014);
     const rvmBody = new THREE.Mesh(
       createRoundedBoxGeo(0.16, 0.044, 0.020, 0.008, 2, 6),
       mats.trim,
@@ -1909,8 +2330,53 @@ export function buildSculptedCabin(
       );
       visor.position.set(side * (topW * 0.23), cabinHeight - 0.032, fTopZ - 0.042);
       visor.rotation.x = 0.14;
-      cabin.add(visor);
+      const vanityMirror = new THREE.Mesh(
+        new THREE.BoxGeometry(topW * 0.16, 0.006, 0.046),
+        mats.mirrorGlass,
+      );
+      vanityMirror.position.set(side * (topW * 0.23), cabinHeight - 0.040, fTopZ - 0.044);
+      vanityMirror.rotation.x = 0.14;
+      cabin.add(visor, vanityMirror);
     });
+
+    // Rear parcel shelf (tampão traseiro) + twin coaxial deck speakers + 3rd brake light pod
+    if (seatsCount >= 4 && cabinLen > 1.55) {
+      const shelfDepth = THREE.MathUtils.clamp(cabinLen * 0.13, 0.15, 0.26);
+      const shelfZ = rBotZ + shelfDepth * 0.48 + 0.04;
+      const shelf = new THREE.Mesh(
+        createRoundedBoxGeo(baseW * 0.80, 0.024, shelfDepth, 0.008, 2, 6),
+        mats.grille,
+      );
+      shelf.position.set(0, 0.008, shelfZ);
+      cabin.add(shelf);
+
+      [-baseW * 0.24, baseW * 0.24].forEach((sx) => {
+        const deckSpk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.056, 0.056, 0.012, 12),
+          mats.trim,
+        );
+        deckSpk.position.set(sx, 0.022, shelfZ);
+        const deckRing = new THREE.Mesh(
+          new THREE.TorusGeometry(0.056, 0.005, 6, 14),
+          mats.chrome,
+        );
+        deckRing.rotation.x = Math.PI / 2;
+        deckRing.position.set(sx, 0.028, shelfZ);
+        cabin.add(deckSpk, deckRing);
+      });
+    }
+
+    const chmslHousing = new THREE.Mesh(
+      createRoundedBoxGeo(0.18, 0.024, 0.034, 0.006, 1, 6),
+      mats.trim,
+    );
+    chmslHousing.position.set(0, cabinHeight - 0.038, rTopZ + 0.012);
+    const chmslLens = new THREE.Mesh(
+      new THREE.BoxGeometry(0.15, 0.014, 0.012),
+      mats.taillight,
+    );
+    chmslLens.position.set(0, cabinHeight - 0.038, rTopZ - 0.004);
+    cabin.add(chmslHousing, chmslLens);
   }
 
   // Articulated windshield wipers (cowl pivot boss + swept arm + rubber squeegee blade along glass base)
@@ -2125,34 +2591,43 @@ export function buildHeavyCabinInterior(opts: HeavyCabinInteriorOptions): THREE.
   grp.add(lowerDash);
 
   const upperDashPad = new THREE.Mesh(
-    createRoundedBoxGeo(dashWidth * 0.98, 0.065, 0.38, 0.025, 3, 10),
+    createRoundedBoxGeo(dashWidth * 0.98, 0.056, 0.30, 0.022, 3, 10),
     mats.secondary,
   );
-  upperDashPad.position.set(dashCenterX, dashTopY + 0.01, dashZ + 0.01);
+  upperDashPad.position.set(dashCenterX, dashTopY + 0.01, dashZ + 0.04);
   grp.add(upperDashPad);
 
-  // Hooded Driver Instrument Binnacle + Illuminated Speedo/Tach/Air Gauges
+  // Hooded Driver Instrument Binnacle + Illuminated Textured Speedo/Tach/Air Gauges
   const binnacleW = Math.min(0.56, w * 0.34);
   const binnacle = new THREE.Mesh(
     createRoundedBoxGeo(binnacleW, 0.16, 0.22, 0.04, 3, 10),
     mats.grille,
   );
-  binnacle.position.set(driverX, dashTopY + 0.08, dashZ - 0.05);
+  binnacle.position.set(driverX, dashTopY + 0.095, dashZ - 0.06);
   grp.add(binnacle);
 
+  const heavyClusterGrp = new THREE.Group();
+  heavyClusterGrp.position.set(driverX, dashTopY + 0.105, dashZ - 0.172);
+  heavyClusterGrp.rotation.x = 0.08;
+  const clusterDisplay = createCockpitScreenMesh(
+    binnacleW * 0.84,
+    0.115,
+    mats.dashCluster,
+    0,
+  );
+  heavyClusterGrp.add(clusterDisplay);
+
   [-0.14, 0.14].forEach((gx) => {
-    const mainDial = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.007, 8, 18), mats.sirenBlue);
-    mainDial.position.set(driverX + gx, dashTopY + 0.085, dashZ - 0.162);
-    grp.add(mainDial);
+    const mainDial = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.0055, 8, 20), mats.chrome);
+    mainDial.position.set(gx, 0, -0.003);
+    heavyClusterGrp.add(mainDial);
   });
   [-0.045, 0.045].forEach((gx) => {
-    const auxDial = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.005, 6, 12), mats.amberSignal);
-    auxDial.position.set(driverX + gx, dashTopY + 0.11, dashZ - 0.162);
-    grp.add(auxDial);
+    const auxDial = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.004, 6, 14), mats.amberSignal);
+    auxDial.position.set(gx, 0.025, -0.003);
+    heavyClusterGrp.add(auxDial);
   });
-  const tripDisplay = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.042, 0.015), mats.sirenBlue);
-  tripDisplay.position.set(driverX, dashTopY + 0.055, dashZ - 0.16);
-  grp.add(tripDisplay);
+  grp.add(heavyClusterGrp);
 
   // Angled Center Telemetry / Switchboard Wing facing driver
   const wingX = isBus ? driverX + 0.30 : 0.02;
@@ -2164,29 +2639,51 @@ export function buildHeavyCabinInterior(opts: HeavyCabinInteriorOptions): THREE.
   wing.rotation.y = 0.28;
   grp.add(wing);
 
-  const gpsScreen = new THREE.Mesh(
-    createRoundedBoxGeo(0.16, 0.10, 0.02, 0.008, 2, 6),
-    mats.sirenBlue,
-  );
-  gpsScreen.position.set(wingX - 0.03, dashTopY + 0.03, dashZ - 0.205);
-  gpsScreen.rotation.y = 0.28;
-  gpsScreen.rotation.x = -0.15;
-  grp.add(gpsScreen);
+  const gpsScreen = createCockpitScreenMesh(0.16, 0.098, mats.dashInfo, 0.12);
+  gpsScreen.position.set(-0.03, 0.042, -0.092);
+  wing.add(gpsScreen);
 
-  // Yellow & Red Air-Brake Parking Valves + Chrome Toggle Switches
+  // Illuminated Switchboard Rocker Bank (PTO, Beacon, Hazard, Diff-Lock) on wing
+  [-0.08, -0.04, 0.0, 0.04, 0.08].forEach((sx, sIdx) => {
+    const sw = new THREE.Mesh(
+      new THREE.BoxGeometry(0.022, 0.014, 0.014),
+      sIdx === 0 ? mats.sirenRed : sIdx === 2 ? mats.sirenAmber : mats.sirenBlue,
+    );
+    sw.position.set(sx, -0.032, -0.092);
+    wing.add(sw);
+  });
+
+  // Yellow & Red Air-Brake Parking Valves
   if (!isVan) {
     [-0.06, 0.02].forEach((vx, idx) => {
       const valve = new THREE.Mesh(
         new THREE.BoxGeometry(0.032, 0.032, 0.035),
         idx === 0 ? mats.sirenAmber : mats.sirenRed,
       );
-      valve.position.set(wingX + vx + 0.05, dashTopY - 0.05, dashZ - 0.205);
-      valve.rotation.y = 0.28;
-      grp.add(valve);
+      valve.position.set(vx + 0.05, -0.065, -0.094);
+      wing.add(valve);
     });
   }
 
-  // Passenger-side Glovebox & Grab Handle
+  // Bus Driver Farebox / Card Validator + Safety Partition behind Driver Seat
+  if (isBus) {
+    const farePedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.036, 0.048, 0.68, 12),
+      mats.chrome,
+    );
+    farePedestal.position.set(driverX + 0.42, 0.34, dashZ - 0.22);
+    const fareHead = new THREE.Mesh(
+      createRoundedBoxGeo(0.16, 0.16, 0.16, 0.025, 2, 8),
+      mats.trim,
+    );
+    fareHead.position.set(driverX + 0.42, 0.72, dashZ - 0.22);
+    const fareScreen = createCockpitScreenMesh(0.11, 0.08, mats.dashInfo, 0.32);
+    fareScreen.position.set(0, 0.084, -0.02);
+    fareHead.add(fareScreen);
+    grp.add(farePedestal, fareHead);
+  }
+
+  // Passenger-side Glovebox, Turbine Vent & Grab Handle
   if (!isBus) {
     const glove = new THREE.Mesh(
       createRoundedBoxGeo(w * 0.28, 0.15, 0.03, 0.015, 2, 6),
@@ -2198,19 +2695,26 @@ export function buildHeavyCabinInterior(opts: HeavyCabinInteriorOptions): THREE.
       mats.chrome,
     );
     grab.position.set(passX, dashTopY + 0.02, dashZ - 0.18);
+    [-w * 0.40, w * 0.40].forEach((vx) => {
+      const sideVent = new THREE.Mesh(createRoundedBoxGeo(0.08, 0.045, 0.02, 0.01, 2, 6), mats.chrome);
+      sideVent.position.set(vx, dashTopY - 0.02, dashZ - 0.182);
+      grp.add(sideVent);
+    });
     grp.add(glove, grab);
   }
 
-  // 4. Heavy-Duty Angled Steering Column, Column Stalks & 4-Spoke Commercial Steering Wheel
+  // 4. Heavy-Duty Angled Steering Column, Dual Stalks & 4-Spoke Commercial Steering Wheel
   const col = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.044, 0.34, 12), mats.trim);
   col.position.set(driverX, dashTopY + 0.03, dashZ - 0.18);
   col.rotation.x = isBus ? 0.85 : 1.02;
   grp.add(col);
 
-  const stalkL = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.14, 6), mats.trim);
-  stalkL.rotation.z = Math.PI / 2;
-  stalkL.position.set(driverX - 0.08, dashTopY + 0.09, dashZ - 0.22);
-  grp.add(stalkL);
+  [-1, 1].forEach((ss) => {
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.13, 8), mats.trim);
+    stalk.rotation.z = Math.PI / 2 - ss * 0.12;
+    stalk.position.set(driverX + ss * 0.075, dashTopY + 0.09, dashZ - 0.22);
+    grp.add(stalk);
+  });
 
   const steerMount = new THREE.Group();
   steerMount.position.set(driverX, dashTopY + 0.13, dashZ - 0.28);
@@ -2395,8 +2899,8 @@ export function buildHeavyCabinInterior(opts: HeavyCabinInteriorOptions): THREE.
   shelf.position.set(dashCenterX, overheadY, overheadZ);
   grp.add(shelf);
 
-  const radioFace = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.055, 0.02), mats.sirenBlue);
-  radioFace.position.set(dashCenterX, overheadY - 0.005, overheadZ - 0.115);
+  const radioFace = createCockpitScreenMesh(0.20, 0.055, mats.dashInfo, 0);
+  radioFace.position.set(dashCenterX, overheadY - 0.005, overheadZ - 0.122);
   grp.add(radioFace);
 
   // Upholstered Cab Headliner + LED Dome Light Point (eliminates bright paint reflection inside cab!)

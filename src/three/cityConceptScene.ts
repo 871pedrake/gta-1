@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CityCameraPreset, CityHotspot, CityTimeOfDay, VehicleConcept } from '../types/vehicle';
 import { VEHICLES_50 } from '../data/vehicles50';
-import { buildCraftedVehicle, BuiltVehicle } from './vehicleBuilder';
+import { applySmoothShading, buildCraftedVehicle, BuiltVehicle } from './vehicleBuilder';
 import { isSoftwareGl } from './materials';
 import { createCityTextureAtlas, CityTextureAtlas } from './city/cityTextures';
 import {
@@ -967,6 +967,9 @@ export class CityConceptController {
     // 9. OUTDOORS, PÓRTICOS, PLACAS DE ESQUINA/TRÂNSITO, MAPAS & SEMÁFOROS
     this.buildBillboardsAndTrafficSigns();
     this.buildIntersectionsAndLights();
+
+    // 9B. SUAVIZAÇÃO AUTOMÁTICA DE NORMAIS NAS GEOMETRIAS CURVAS DA CIDADE
+    applySmoothShading(this.scene, { creaseAngleDeg: 46 });
 
     // 10. TRÂNSITO INTENSO (Frota 50), 5 BARCOS REAIS, HELICÓPTEROS & NPCS
     this.spawnVehiclesAndBoats(maxAniso);

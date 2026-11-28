@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { VehicleConcept } from '../types/vehicle';
-import { buildCraftedVehicle, BuiltVehicle } from './vehicleBuilder';
+import { applySmoothShading, buildCraftedVehicle, BuiltVehicle } from './vehicleBuilder';
 import { getStudioFloorTexture, isSoftwareGl } from './materials';
 
 function buildUnityNpcReference(): THREE.Group {
@@ -46,6 +46,7 @@ function buildUnityNpcReference(): THREE.Group {
       c.receiveShadow = true;
     }
   });
+  applySmoothShading(npc);
   return npc;
 }
 

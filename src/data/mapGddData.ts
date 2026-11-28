@@ -73,15 +73,22 @@ export const GDD_SUPREME_RULE: GddSupremePillar[] = [
       'Use o AI Studio como protótipo ágil de visual, acabamento externo (grade texturizada com filetes, entrada inferior e neblina, frisos pretos nas janelas, antena e linhas de recorte) e lógica C# nativa para o Unity.',
     unityStandard: 'ControleVeiculo50.cs · InteragirVeiculo50.cs · Fabrica50Veiculos.cs · TrafegoCidade50.cs · Gerador_<Veiculo>.cs',
   },
+  {
+    code: 'PILAR 04',
+    title: 'Modelagem Orgânica: Bevel, Alta Segmentação, Lathe/Tube & PBR',
+    description:
+      'Na criação de qualquer modelo 3D: use Bevel / Chamfer (chanfro) para arredondar quinas da fuselagem e portas; High segment count / Mais segmentos (32–40 segs + computeVertexNormals) em rotores, turbinas e esquis; LatheGeometry / TubeGeometry (e ExtrudeGeometry chanfrado) substituindo BoxGeometry no corpo; e PBR Materials (MeshStandardMaterial / MeshPhysicalMaterial) para brilho metálico, vidro reflexivo na cabine e sombras suaves.',
+    unityStandard: 'Bevel/Chamfer · 32–40 Segs + Smooth Shading · Lathe/Tube/ExtrudeGeometry (Zero BoxGeometry) · PBR Standard/Physical (URP Lit)',
+  },
 ];
 
 export const GDD_EXPLICIT_RULES: GddExplicitRule[] = [
   {
     code: 'REGRA-00 [SUPREMA]',
-    title: 'Partes Nomeadas Separadas, Pivôs Padronizados, Acabamento Externo & Protótipo Unity',
+    title: 'Partes Nomeadas, Pivôs Padronizados, Modelagem Orgânica/PBR & Protótipo Unity',
     scope: 'Regra Suprema Permanente · Web 3D + Scripts C# + Toda Atualização Nova',
-    rule: 'Todo veículo e atualização nova deve: (1) manter rodas (vazadas em 5 raios duplos mostrando disco e pinça), portas (c/ maçanetas, frisos pretos e retrovisores aerodinâmicos), capô, faróis/lanternas/neblina, vidros e interior/volante separados em grupos bem nomeados; (2) posicionar pivôs exatamente no ponto real de rotação/abertura; e (3) manter o acabamento externo completo (grade preta texturizada com filetes horizontais, entrada de ar inferior, limpadores articulados, frisos pretos nas janelas, antena no teto e linhas finas de recorte panel gaps) estruturando scripts C# nativamente para o Unity.',
-    unityRequirement: 'Preservar Grupo_Rodas (5 raios duplos + Disco_Freio + Pinca_Freio), Grupo_Portas, Grupo_Capo, Grupo_Farois_Lanternas (Farol + Farol_Neblina + Lanterna), Grupo_Vidros e Grupo_Interior fora do batch estático de Grupo_Chassi em Fabrica50Veiculos.cs e Gerador_<Veiculo>.cs.',
+    rule: 'Todo veículo e atualização nova deve: (1) manter rodas (vazadas em 5 raios duplos mostrando disco e pinça), portas (c/ maçanetas, frisos pretos e retrovisores aerodinâmicos), capô, faróis/lanternas/neblina, vidros e interior/volante separados em grupos bem nomeados; (2) posicionar pivôs exatamente no ponto real de rotação/abertura; (3) manter o acabamento externo completo (grade preta texturizada com filetes horizontais, entrada de ar inferior, limpadores articulados, frisos pretos nas janelas, antena no teto e linhas finas de recorte panel gaps); e (4) seguir a regra suprema de modelagem 3D: Bevel / Chamfer (chanfro) nas quinas de fuselagem e portas, High segment count / Mais segmentos (32–40 segmentos radiais + computeVertexNormals / smooth shading) em rotores, turbinas e esquis, LatheGeometry / TubeGeometry (e ExtrudeGeometry chanfrado) criando curvas orgânicas e aerodinâmicas no lugar de BoxGeometry, e PBR Materials (MeshStandardMaterial / MeshPhysicalMaterial) garantindo brilho metálico na lataria, vidro transparente reflexivo na cabine e sombras suaves.',
+    unityRequirement: 'Preservar Grupo_Rodas (5 raios duplos + Disco_Freio + Pinca_Freio), Grupo_Portas, Grupo_Capo, Grupo_Farois_Lanternas, Grupo_Vidros e Grupo_Interior fora do batch estático de Grupo_Chassi; aplicar malhas suaves chanfradas (sem caixas low-poly blocadas), alta tesselação radial, normais suavizadas e shaders PBR URP Lit (Metallic/Smoothness + vidro transparente reflexivo) em Fabrica50Veiculos.cs e Gerador_<Veiculo>.cs.',
   },
   {
     code: 'REGRA-01',
@@ -482,11 +489,12 @@ export const GDD_SEPARATION_RULES: GddSeparationRule[] = [
 
 export const GDD_UNITY_CHECKLIST = [
   {
-    phase: '00 · REGRA SUPREMA: Partes Nomeadas, Pivôs & Fluxo Unity',
+    phase: '00 · REGRA SUPREMA: Partes Nomeadas, Pivôs, Modelagem Orgânica/PBR & Fluxo Unity',
     script: 'ControleVeiculo50.cs · Fabrica50Veiculos.cs · Gerador_<Veiculo>.cs',
     tasks: [
       'Separar todo veículo em grupos nomeados (Grupo_Chassi, Grupo_Rodas, Grupo_Portas, Grupo_Capo, Grupo_Farois_Lanternas, Grupo_Vidros e Grupo_Interior) sem fundir peças animáveis ou funcionais',
       'Padronizar pivôs de rotação/abertura: rodas no centro geométrico, portas na dobradiça frontal, capô na dobradiça junto ao para-brisa e Volante_Pivo / Guidao_Pivo no eixo da coluna',
+      'Aplicar o padrão supremo de modelagem 3D: Bevel / Chamfer nas quinas de fuselagem e portas, High segment count (32–40 segs + computeVertexNormals) em rotores/turbinas/esquis, LatheGeometry / TubeGeometry no lugar de BoxGeometry e PBR Materials (MeshStandardMaterial / MeshPhysicalMaterial / URP Lit) com lataria metálica, vidro reflexivo e sombras suaves',
       'Manter scripts C# estruturados nativamente para Unity URP tratando o AI Studio como protótipo rápido de visual, proporções e lógica',
     ],
   },
@@ -538,7 +546,7 @@ export function buildGddMarkdown(): string {
     '**Escala:** `1 unidade = 1 metro` (`1u = 1m`) · Malha Expandida `X ∈ [-153, +153]` · Bulevares Externos `X = ±148` · Quadras `23m × 23m` & `33m × 23m`',
     '**Relevo Urbano Completo:** Cais Baixo (`-0,85m`) / Rio (`-1,25m`) → Baixada (`0,0m`) → Terraço (`+2,25m`) → Av. Média (`+4,5m`) → Cidade Alta (`+6,75m` / `+9,0m`) → **Mirante Alto da Serra Sul (`+13,8m`)** e **Morro Norte (`+26m`)**',
     '',
-    '## 0. REGRA SUPREMA — Arquitetura Modular, Pivôs Padronizados & Fluxo AI Studio → Unity',
+    '## 0. REGRA SUPREMA — Arquitetura Modular, Pivôs, Modelagem Orgânica/PBR & Fluxo AI Studio → Unity',
     ...GDD_SUPREME_RULE.map((p) => `- **${p.code} — ${p.title}:** ${p.description} (\`${p.unityStandard}\`)`),
     '',
     '## 1. Métricas Gerais do Mapa',

@@ -24,6 +24,10 @@ let cachedCarPlateTex: THREE.CanvasTexture | null = null;
 let cachedMotoPlateTex: THREE.CanvasTexture | null = null;
 let cachedGrilleColorTex: THREE.CanvasTexture | null = null;
 let cachedGrilleBumpTex: THREE.CanvasTexture | null = null;
+let cachedDashClusterTex: THREE.CanvasTexture | null = null;
+let cachedDashInfoTex: THREE.CanvasTexture | null = null;
+let cachedDashMarineTex: THREE.CanvasTexture | null = null;
+let cachedDashAvionicsTex: THREE.CanvasTexture | null = null;
 
 export function getCarbonTexture(maxAniso = 4): THREE.CanvasTexture {
   if (cachedCarbonTex) return cachedCarbonTex;
@@ -407,6 +411,565 @@ function getGrilleMeshTextures(maxAniso = 4): {
   return { map, bumpMap };
 }
 
+function getDashClusterTexture(maxAniso = 4): THREE.CanvasTexture {
+  if (cachedDashClusterTex) return cachedDashClusterTex;
+  const w = 512;
+  const h = 224;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#050a14');
+  bg.addColorStop(1, '#0b1424');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Outer soft glowing border
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  const drawGauge = (
+    cx: number,
+    cy: number,
+    r: number,
+    needleRatio: number,
+    redStart: number,
+    mainText: string,
+    subText: string,
+    ringColor: string,
+  ) => {
+    const startA = Math.PI * 0.78;
+    const spanA = Math.PI * 1.44;
+
+    // Dial face
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#070e1c';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.38)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Base arc & redline zone
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 11, startA, startA + spanA * redStart);
+    ctx.strokeStyle = ringColor;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 11, startA + spanA * redStart, startA + spanA);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+
+    // Major ticks
+    for (let i = 0; i <= 10; i++) {
+      const a = startA + (i / 10) * spanA;
+      const r0 = i % 2 === 0 ? r - 23 : r - 18;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a) * (r - 8), cy + Math.sin(a) * (r - 8));
+      ctx.strokeStyle = i / 10 >= redStart ? '#f87171' : '#e2e8f0';
+      ctx.lineWidth = i % 2 === 0 ? 3 : 1.5;
+      ctx.stroke();
+    }
+
+    // Center text
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 26px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(mainText, cx, cy + 20);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(subText, cx, cy + 40);
+
+    // Glowing needle
+    const na = startA + needleRatio * spanA;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(na) * (r - 16), cy + Math.sin(na) * (r - 16));
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fill();
+  };
+
+  drawGauge(112, 114, 84, 0.36, 0.78, '084', 'KM/H', '#38bdf8');
+  drawGauge(400, 114, 84, 0.54, 0.75, '4.8', 'x1000 RPM', '#22d3ee');
+
+  // Center telemetry pill + gear indicator + fuel/temp bars
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(208, 28, 96, 168);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(208, 28, 96, 168);
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('SPORT+', 256, 48);
+
+  ctx.fillStyle = '#22c55e';
+  ctx.font = 'bold 42px monospace';
+  ctx.fillText('D4', 256, 94);
+
+  // Fuel & temp segmented bars
+  const drawBar = (y: number, label: string, ratio: number, color: string) => {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(label, 218, y);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(218, y + 6, 76, 8);
+    ctx.fillStyle = color;
+    ctx.fillRect(218, y + 6, Math.round(76 * ratio), 8);
+  };
+  drawBar(128, 'COMB', 0.76, '#38bdf8');
+  drawBar(158, 'TEMP', 0.52, '#f59e0b');
+
+  // Top telltale icons
+  [
+    ['#22c55e', 226],
+    ['#38bdf8', 246],
+    ['#f59e0b', 266],
+    ['#22c55e', 286],
+  ].forEach(([col, ix]) => {
+    ctx.beginPath();
+    ctx.arc(ix as number, 184, 4, 0, Math.PI * 2);
+    ctx.fillStyle = col as string;
+    ctx.fill();
+  });
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  cachedDashClusterTex = tex;
+  return tex;
+}
+
+function getDashInfoTexture(maxAniso = 4): THREE.CanvasTexture {
+  if (cachedDashInfoTex) return cachedDashInfoTex;
+  const w = 512;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#09111e';
+  ctx.fillRect(0, 0, w, h);
+
+  // Left navigation vector map box
+  ctx.fillStyle = '#0f1c2e';
+  ctx.fillRect(14, 14, 290, 194);
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(14, 14, 290, 194);
+
+  // Street grid lines
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+  ctx.lineWidth = 3;
+  for (let gx = 40; gx < 300; gx += 48) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 14);
+    ctx.lineTo(gx - 22, 208);
+    ctx.stroke();
+  }
+  for (let gy = 40; gy < 200; gy += 42) {
+    ctx.beginPath();
+    ctx.moveTo(14, gy);
+    ctx.lineTo(304, gy + 12);
+    ctx.stroke();
+  }
+
+  // Highlighted GPS navigation path
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 7;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(148, 194);
+  ctx.lineTo(148, 122);
+  ctx.lineTo(222, 84);
+  ctx.lineTo(268, 34);
+  ctx.stroke();
+
+  // Navigation position arrow
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.moveTo(148, 152);
+  ctx.lineTo(136, 174);
+  ctx.lineTo(148, 168);
+  ctx.lineTo(160, 174);
+  ctx.closePath();
+  ctx.fill();
+
+  // Right media & climate widgets
+  ctx.fillStyle = '#132238';
+  ctx.fillRect(318, 14, 180, 92);
+  ctx.fillRect(318, 116, 180, 92);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText('NAV · CENTRO', 332, 38);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = 'bold 20px monospace';
+  ctx.fillText('1.4 KM · 4 MIN', 332, 68);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '12px sans-serif';
+  ctx.fillText('AV. BEIRA-MAR', 332, 90);
+
+  ctx.fillStyle = '#f59e0b';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText('ÁUDIO & CLIMA', 332, 140);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 22px monospace';
+  ctx.fillText('21.5°C  AUTO', 332, 174);
+
+  // Bottom dock bar
+  ctx.fillStyle = '#060c17';
+  ctx.fillRect(14, 216, 484, 28);
+  ['#38bdf8', '#22c55e', '#f59e0b', '#a855f7', '#ef4444'].forEach((col, i) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(42 + i * 94, 223, 38, 14);
+  });
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  cachedDashInfoTex = tex;
+  return tex;
+}
+
+function getDashMarineTexture(maxAniso = 4): THREE.CanvasTexture {
+  if (cachedDashMarineTex) return cachedDashMarineTex;
+  const w = 512;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#041424';
+  ctx.fillRect(0, 0, w, h);
+
+  // Chartplotter radar & bathymetry area
+  ctx.fillStyle = '#07223a';
+  ctx.fillRect(16, 16, 300, 224);
+  ctx.strokeStyle = 'rgba(34, 211, 238, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(16, 16, 300, 224);
+
+  const rx = 166;
+  const ry = 128;
+  [36, 68, 98].forEach((r) => {
+    ctx.beginPath();
+    ctx.arc(rx, ry, r, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
+
+  // Radar sweep sector
+  ctx.beginPath();
+  ctx.moveTo(rx, ry);
+  ctx.arc(rx, ry, 98, -1.35, -0.55);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(34, 211, 238, 0.28)';
+  ctx.fill();
+
+  // Coastline contour & GPS track
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(28, 220);
+  ctx.quadraticCurveTo(95, 165, 130, 180);
+  ctx.quadraticCurveTo(210, 200, 305, 150);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(166, 128);
+  ctx.lineTo(228, 52);
+  ctx.stroke();
+
+  // Right marine readouts (SOG, Depth, Twin RPM)
+  ctx.fillStyle = '#0a2942';
+  ctx.fillRect(328, 16, 168, 224);
+  ctx.fillStyle = '#22d3ee';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.fillText('CHARTPLOTTER', 342, 38);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 30px monospace';
+  ctx.fillText('28.4 KT', 342, 74);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 16px monospace';
+  ctx.fillText('PROF: 14.2m', 342, 104);
+  ctx.fillText('HDG: 042°', 342, 128);
+
+  // Twin engine bar graphs
+  [0.74, 0.72].forEach((ratio, idx) => {
+    const by = 154 + idx * 36;
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(`ENG ${idx + 1}`, 342, by);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(342, by + 6, 136, 12);
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(342, by + 6, Math.round(136 * ratio), 12);
+  });
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  cachedDashMarineTex = tex;
+  return tex;
+}
+
+function getDashAvionicsTexture(maxAniso = 4): THREE.CanvasTexture {
+  if (cachedDashAvionicsTex) return cachedDashAvionicsTex;
+  const w = 768;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#030812';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle glass-cockpit bezel dividers
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(8, 8, w - 16, h - 16);
+
+  // === ZONE 1 (LEFT): PFD - Primary Flight Display ===
+  const px = 14;
+  const py = 14;
+  const pw = 252;
+  const ph = 228;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(px, py, pw, ph);
+  ctx.clip();
+
+  const hx = px + pw * 0.5;
+  const hy = py + ph * 0.54;
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(px, py, pw, hy - py);
+  ctx.fillStyle = '#713f12';
+  ctx.fillRect(px, hy, pw, py + ph - hy);
+
+  // FMA Autopilot Top Bar
+  ctx.fillStyle = '#09111e';
+  ctx.fillRect(px, py, pw, 22);
+  ctx.fillStyle = '#4ade80';
+  ctx.font = 'bold 11px monospace';
+  ctx.fillText('AP1', px + 10, py + 15);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillText('HDG 090', px + 64, py + 15);
+  ctx.fillStyle = '#e879f9';
+  ctx.fillText('ALT 12400', px + 148, py + 15);
+
+  // Horizon & pitch ladder
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(px, hy);
+  ctx.lineTo(px + pw, hy);
+  ctx.stroke();
+  [-56, -38, -20, 20, 38, 56].forEach((dy, idx) => {
+    const halfTick = idx % 2 === 0 ? 30 : 16;
+    ctx.beginPath();
+    ctx.moveTo(hx - halfTick, hy + dy);
+    ctx.lineTo(hx + halfTick, hy + dy);
+    ctx.stroke();
+  });
+
+  // Bank angle arc
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(hx, hy, 78, -Math.PI * 0.78, -Math.PI * 0.22);
+  ctx.stroke();
+
+  // Yellow Flight Director & Pitch Chevron
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(hx - 38, hy);
+  ctx.lineTo(hx - 12, hy);
+  ctx.lineTo(hx, hy + 11);
+  ctx.lineTo(hx + 12, hy);
+  ctx.lineTo(hx + 38, hy);
+  ctx.stroke();
+
+  // Airspeed & Altitude side tapes
+  ctx.fillStyle = 'rgba(8, 15, 28, 0.88)';
+  ctx.fillRect(px, py + 24, 48, ph - 24);
+  ctx.fillRect(px + pw - 56, py + 24, 56, ph - 24);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1;
+  for (let ty = py + 36; ty < py + ph - 12; ty += 16) {
+    ctx.beginPath();
+    ctx.moveTo(px + 38, ty);
+    ctx.lineTo(px + 48, ty);
+    ctx.moveTo(px + pw - 56, ty);
+    ctx.lineTo(px + pw - 46, ty);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#020617';
+  ctx.fillRect(px + 2, hy - 14, 46, 26);
+  ctx.fillRect(px + pw - 56, hy - 14, 54, 26);
+  ctx.strokeStyle = '#4ade80';
+  ctx.strokeRect(px + 2, hy - 14, 46, 26);
+  ctx.strokeRect(px + pw - 56, hy - 14, 54, 26);
+  ctx.fillStyle = '#4ade80';
+  ctx.font = 'bold 14px monospace';
+  ctx.fillText('245', px + 8, hy + 4);
+  ctx.fillText('12400', px + pw - 52, hy + 4);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 10px monospace';
+  ctx.fillText('IAS KT', px + 4, py + ph - 8);
+  ctx.fillText('ALT FT', px + pw - 50, py + ph - 8);
+  ctx.restore();
+
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(px, py, pw, ph);
+
+  // === ZONE 2 (CENTER): EICAS / Engine Gauges / Caution Matrix ===
+  const cx = 278;
+  const cy = 14;
+  const cw = 212;
+  const ch = 228;
+  ctx.fillStyle = '#07101d';
+  ctx.fillRect(cx, cy, cw, ch);
+  ctx.strokeStyle = '#475569';
+  ctx.strokeRect(cx, cy, cw, ch);
+
+  // Caution / Warning Matrix Bar
+  const pills = [
+    { label: 'MSTR', bg: '#7f1d1d', fg: '#fca5a5' },
+    { label: 'TRQ', bg: '#78350f', fg: '#fde047' },
+    { label: 'HYD', bg: '#14532d', fg: '#86efac' },
+    { label: 'GEAR', bg: '#14532d', fg: '#86efac' },
+  ];
+  pills.forEach((p, i) => {
+    const bx = cx + 8 + i * 50;
+    ctx.fillStyle = p.bg;
+    ctx.fillRect(bx, cy + 8, 46, 20);
+    ctx.fillStyle = p.fg;
+    ctx.font = 'bold 10px monospace';
+    ctx.fillText(p.label, bx + 7, cy + 22);
+  });
+
+  // Twin circular N1 / RPM & EGT dial arcs
+  [0, 1].forEach((row) => {
+    [0, 1].forEach((col) => {
+      const gx = cx + 56 + col * 98;
+      const gy = cy + 78 + row * 68;
+      const r = 24;
+      ctx.beginPath();
+      ctx.arc(gx, gy, r, Math.PI * 0.75, Math.PI * 2.25);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(gx, gy, r, Math.PI * 0.75, Math.PI * (row === 0 ? 1.92 : 1.72));
+      ctx.strokeStyle = row === 0 ? '#22c55e' : '#f59e0b';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText(row === 0 ? '94%' : '680°', gx - 14, gy + 4);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 9px monospace';
+      ctx.fillText(row === 0 ? `N1 #${col + 1}` : `EGT #${col + 1}`, gx - 16, gy + 22);
+    });
+  });
+
+  // Bottom Status Strip (Fuel, Radio, Flaps)
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(cx + 8, cy + ch - 38, cw - 16, 30);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 11px monospace';
+  ctx.fillText('COM1 118.40   XPDR 1200', cx + 14, cy + ch - 19);
+
+  // === ZONE 3 (RIGHT): MFD - Tactical Compass / Navigation / Radar ===
+  const rx = 502;
+  const ry = 14;
+  const rw = 252;
+  const rh = 228;
+  const mx = rx + rw * 0.5;
+  const my = ry + rh * 0.54;
+  ctx.fillStyle = '#050f1c';
+  ctx.fillRect(rx, ry, rw, rh);
+  ctx.strokeStyle = '#475569';
+  ctx.strokeRect(rx, ry, rw, rh);
+
+  // Weather radar sweep cells
+  ctx.fillStyle = 'rgba(34, 197, 94, 0.20)';
+  ctx.beginPath();
+  ctx.arc(mx + 42, my - 34, 24, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.24)';
+  ctx.beginPath();
+  ctx.arc(mx + 46, my - 38, 11, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Concentric range rings
+  [78, 52, 26].forEach((rad, i) => {
+    ctx.beginPath();
+    ctx.arc(mx, my, rad, 0, Math.PI * 2);
+    ctx.strokeStyle = i === 0 ? '#38bdf8' : 'rgba(56, 189, 248, 0.38)';
+    ctx.lineWidth = i === 0 ? 2 : 1.2;
+    ctx.stroke();
+  });
+
+  // Magenta flight plan track + waypoints
+  ctx.strokeStyle = '#e879f9';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(mx, my + 62);
+  ctx.lineTo(mx, my - 12);
+  ctx.lineTo(mx + 32, my - 66);
+  ctx.stroke();
+
+  // Ownship triangle
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.moveTo(mx, my - 9);
+  ctx.lineTo(mx - 7, my + 8);
+  ctx.lineTo(mx + 7, my + 8);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#4ade80';
+  ctx.font = 'bold 11px monospace';
+  ctx.fillText('HDG 090°', rx + 10, ry + 20);
+  ctx.fillStyle = '#e879f9';
+  ctx.fillText('NAV · RWY27', rx + rw - 90, ry + 20);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillText('GS 258KT   RNG 40NM', rx + 10, ry + rh - 10);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAniso;
+  cachedDashAvionicsTex = tex;
+  return tex;
+}
+
 export interface VehicleMaterialSet {
   body: THREE.MeshStandardMaterial;
   secondary: THREE.MeshStandardMaterial;
@@ -437,6 +1000,10 @@ export interface VehicleMaterialSet {
   sirenRed: THREE.MeshStandardMaterial;
   sirenBlue: THREE.MeshStandardMaterial;
   sirenAmber: THREE.MeshStandardMaterial;
+  dashCluster: THREE.MeshStandardMaterial;
+  dashInfo: THREE.MeshStandardMaterial;
+  dashMarine: THREE.MeshStandardMaterial;
+  dashAvionics: THREE.MeshStandardMaterial;
   grille: THREE.MeshStandardMaterial;
   grilleMesh: THREE.MeshStandardMaterial;
   safetyYellow: THREE.MeshStandardMaterial;
@@ -464,6 +1031,10 @@ interface CitySharedVehicleMaterials {
   sirenRed: THREE.MeshStandardMaterial;
   sirenBlue: THREE.MeshStandardMaterial;
   sirenAmber: THREE.MeshStandardMaterial;
+  dashCluster: THREE.MeshStandardMaterial;
+  dashInfo: THREE.MeshStandardMaterial;
+  dashMarine: THREE.MeshStandardMaterial;
+  dashAvionics: THREE.MeshStandardMaterial;
   grille: THREE.MeshStandardMaterial;
   grilleMesh: THREE.MeshStandardMaterial;
   windowTrim: THREE.MeshStandardMaterial;
@@ -570,6 +1141,38 @@ function getCitySharedVehicleMaterials(maxAniso: number): CitySharedVehicleMater
       emissive: 0xf59e0b,
       emissiveIntensity: 0.45,
       roughness: 0.22,
+    }),
+    dashCluster: new THREE.MeshStandardMaterial({
+      map: getDashClusterTexture(maxAniso),
+      emissive: 0xffffff,
+      emissiveMap: getDashClusterTexture(maxAniso),
+      emissiveIntensity: 0.55,
+      roughness: 0.24,
+      metalness: 0.1,
+    }),
+    dashInfo: new THREE.MeshStandardMaterial({
+      map: getDashInfoTexture(maxAniso),
+      emissive: 0xffffff,
+      emissiveMap: getDashInfoTexture(maxAniso),
+      emissiveIntensity: 0.55,
+      roughness: 0.24,
+      metalness: 0.1,
+    }),
+    dashMarine: new THREE.MeshStandardMaterial({
+      map: getDashMarineTexture(maxAniso),
+      emissive: 0xffffff,
+      emissiveMap: getDashMarineTexture(maxAniso),
+      emissiveIntensity: 0.55,
+      roughness: 0.24,
+      metalness: 0.1,
+    }),
+    dashAvionics: new THREE.MeshStandardMaterial({
+      map: getDashAvionicsTexture(maxAniso),
+      emissive: 0xffffff,
+      emissiveMap: getDashAvionicsTexture(maxAniso),
+      emissiveIntensity: 0.55,
+      roughness: 0.24,
+      metalness: 0.1,
     }),
     grille: new THREE.MeshStandardMaterial({ color: 0x121216, metalness: 0.5, roughness: 0.55 }),
     grilleMesh: new THREE.MeshStandardMaterial({
@@ -723,6 +1326,10 @@ export function createVehicleMaterials(
       sirenRed,
       sirenBlue,
       sirenAmber,
+      dashCluster: shared.dashCluster,
+      dashInfo: shared.dashInfo,
+      dashMarine: shared.dashMarine,
+      dashAvionics: shared.dashAvionics,
       grille: shared.grille,
       grilleMesh: shared.grilleMesh,
       safetyYellow: shared.safetyYellow,
@@ -956,6 +1563,46 @@ export function createVehicleMaterials(
     roughness: 0.22,
   });
 
+  const dashClusterTex = getDashClusterTexture(maxAniso);
+  const dashCluster = new THREE.MeshStandardMaterial({
+    map: dashClusterTex,
+    emissive: 0xffffff,
+    emissiveMap: dashClusterTex,
+    emissiveIntensity: 0.72,
+    roughness: 0.18,
+    metalness: 0.12,
+  });
+
+  const dashInfoTex = getDashInfoTexture(maxAniso);
+  const dashInfo = new THREE.MeshStandardMaterial({
+    map: dashInfoTex,
+    emissive: 0xffffff,
+    emissiveMap: dashInfoTex,
+    emissiveIntensity: 0.70,
+    roughness: 0.18,
+    metalness: 0.12,
+  });
+
+  const dashMarineTex = getDashMarineTexture(maxAniso);
+  const dashMarine = new THREE.MeshStandardMaterial({
+    map: dashMarineTex,
+    emissive: 0xffffff,
+    emissiveMap: dashMarineTex,
+    emissiveIntensity: 0.74,
+    roughness: 0.18,
+    metalness: 0.12,
+  });
+
+  const dashAvionicsTex = getDashAvionicsTexture(maxAniso);
+  const dashAvionics = new THREE.MeshStandardMaterial({
+    map: dashAvionicsTex,
+    emissive: 0xffffff,
+    emissiveMap: dashAvionicsTex,
+    emissiveIntensity: 0.75,
+    roughness: 0.18,
+    metalness: 0.12,
+  });
+
   const grille = new THREE.MeshStandardMaterial({
     color: 0x121216,
     metalness: 0.5,
@@ -1029,6 +1676,10 @@ export function createVehicleMaterials(
     sirenRed,
     sirenBlue,
     sirenAmber,
+    dashCluster,
+    dashInfo,
+    dashMarine,
+    dashAvionics,
     grille,
     grilleMesh,
     safetyYellow,
@@ -1065,6 +1716,10 @@ export function createVehicleMaterials(
     sirenRed,
     sirenBlue,
     sirenAmber,
+    dashCluster,
+    dashInfo,
+    dashMarine,
+    dashAvionics,
     grille,
     grilleMesh,
     safetyYellow,

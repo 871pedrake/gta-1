@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VehicleConcept, WheelStyle } from '../../types/vehicle';
 import { VehicleMaterialSet } from '../materials';
 import {
   BuiltVehicle,
   createBeveledHeadlightAssembly,
   createBeveledRoundHeadlightUnit,
+  createCockpitScreenMesh,
   createEngineBayAssembly,
   createExtrudedProfile,
   createHeadlightBeamMesh,
@@ -14,6 +16,7 @@ import {
   enableShadows,
   makeStrutBetween,
   registerOpenable,
+  setCockpitCameraFocus,
   tagMechPart,
   tagPart,
 } from './types';
@@ -548,13 +551,34 @@ export function buildMotorcycleOrAtv(
     tagPart(screen, 'Para-brisa Esportivo', 0, 0.4, 0.2);
     group.add(screen);
 
+    const seatGrp = new THREE.Group();
     const seat = new THREE.Mesh(
-      createRoundedBoxGeo(0.42, 0.18, 0.76, 0.06, 3, 12),
+      createRoundedBoxGeo(0.42, 0.16, 0.76, 0.06, 3, 12),
       mats.interior,
     );
-    seat.position.set(0, g.groundClearance + 0.52, -0.18);
-    tagPart(seat, 'Banco Esportivo Bipartido', 0, 0.35, -0.1);
-    group.add(seat);
+    seat.position.set(0, g.groundClearance + 0.51, -0.18);
+    const backBolster = new THREE.Mesh(
+      createRoundedBoxGeo(0.36, 0.14, 0.16, 0.045, 3, 10),
+      mats.secondary,
+    );
+    backBolster.position.set(0, g.groundClearance + 0.60, -0.49);
+    backBolster.rotation.x = 0.25;
+    const seatStrip = new THREE.Mesh(
+      createRoundedBoxGeo(0.16, 0.025, 0.52, 0.01, 2, 6),
+      mats.accent,
+    );
+    seatStrip.position.set(0, g.groundClearance + 0.585, -0.16);
+    seatGrp.add(seat, backBolster, seatStrip);
+    [-1, 1].forEach((side) => {
+      const footboard = new THREE.Mesh(
+        createRoundedBoxGeo(0.13, 0.028, 0.34, 0.01, 2, 6),
+        mats.alloy,
+      );
+      footboard.position.set(side * 0.26, g.groundClearance + 0.28, 0.02);
+      seatGrp.add(footboard);
+    });
+    tagPart(seatGrp, 'Banco Esportivo Bipartido e Estribos', 0, 0.35, -0.1);
+    group.add(seatGrp);
 
     // Connected steering column, billet clamp, digital TFT pod & perch mirrors
     const trikeBarY = g.groundClearance + 0.68;
@@ -577,15 +601,56 @@ export function buildMotorcycleOrAtv(
     );
     animated.steeringPivots.push(trikeBar);
 
+    // Sculpted Trike Cockpit Panel (TFT Cluster + Chrome Bezel Rings + Center Console Drive Selector)
+    const trikeDashGrp = new THREE.Group();
+    trikeDashGrp.position.set(0, trikeBarY + 0.048, trikeBarZ + 0.092);
+    trikeDashGrp.rotation.x = 0.42;
+    const dashHousing = new THREE.Mesh(
+      createRoundedBoxGeo(0.28, 0.12, 0.036, 0.014, 2, 8),
+      mats.trim,
+    );
+    const dashBrow = new THREE.Mesh(
+      createRoundedBoxGeo(0.29, 0.018, 0.056, 0.008, 2, 6),
+      mats.secondary,
+    );
+    dashBrow.position.set(0, 0.062, -0.012);
+    const trikeScreen = createCockpitScreenMesh(0.245, 0.092, mats.dashCluster, 0);
+    trikeScreen.position.set(0, 0, -0.020);
+    trikeDashGrp.add(dashHousing, dashBrow, trikeScreen);
+
     if (!cityMode) {
-      const dash = new THREE.Mesh(
-        createRoundedBoxGeo(0.16, 0.075, 0.026, 0.01, 2, 6),
-        mats.sirenBlue,
+      [-0.066, 0.066].forEach((rx) => {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.030, 0.004, 8, 18), mats.chrome);
+        ring.position.set(rx, 0.004, -0.022);
+        trikeDashGrp.add(ring);
+      });
+      [-0.036, 0, 0.036].forEach((lx, idx) => {
+        const tell = new THREE.Mesh(
+          new THREE.BoxGeometry(0.016, 0.009, 0.008),
+          idx === 0 ? mats.sirenAmber : idx === 1 ? mats.sirenBlue : mats.sirenRed,
+        );
+        tell.position.set(lx, 0.046, -0.020);
+        trikeDashGrp.add(tell);
+      });
+      const keyPod = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.020, 0.022, 0.022, 12),
+        mats.chrome,
       );
-      dash.position.set(0, trikeBarY + 0.02, trikeBarZ + 0.055);
-      dash.rotation.x = -0.45;
-      group.add(dash);
+      keyPod.position.set(0, g.groundClearance + 0.54, trikeBarZ - 0.06);
+      const gearKnob = new THREE.Mesh(
+        createRoundedBoxGeo(0.058, 0.032, 0.068, 0.012, 2, 6),
+        mats.secondary,
+      );
+      gearKnob.position.set(0.11, g.groundClearance + 0.525, trikeBarZ - 0.14);
+      group.add(keyPod, gearKnob);
     }
+    tagPart(trikeDashGrp, 'Painel Digital Panorâmico Trike', 0, 0.44, 0.12);
+    group.add(trikeDashGrp);
+    setCockpitCameraFocus(
+      group,
+      new THREE.Vector3(0, trikeBarY + 0.36, trikeBarZ - 0.56),
+      new THREE.Vector3(0, trikeBarY + 0.04, trikeBarZ + 0.09),
+    );
 
     [-1, 1].forEach((side) => {
       const knuckleInnerX = side * (width * 0.44 - g.wheelWidth * 0.42 - 0.035);
@@ -1082,24 +1147,49 @@ export function buildMotorcycleOrAtv(
     tagPart(rearRackGrp, 'Bagageiro Tubular Traseiro', 0, 0.45, -0.35);
     group.add(rearRackGrp);
 
-    // 6. Sculpted ATV Straddle Saddle + Solid Steering Stem + Braced Handlebar & Connected Mirrors
+    // 6. Sculpted ATV Straddle Saddle + Tank Fuel Cap + Heel Guards + Digital Off-Road Dash
+    const seatGrp = new THREE.Group();
     const seat = new THREE.Mesh(
       createRoundedBoxGeo(width * 0.28, 0.12, length * 0.40, 0.045, 3, 10),
       mats.interior,
     );
     seat.position.set(0, baseChassisY + 0.52, -0.14);
-    tagPart(seat, 'Assento Anatômico ATV', 0, 0.45, 0);
-    group.add(seat);
+    const gripStrip = new THREE.Mesh(
+      createRoundedBoxGeo(width * 0.14, 0.022, length * 0.30, 0.01, 2, 6),
+      mats.accent,
+    );
+    gripStrip.position.set(0, baseChassisY + 0.576, -0.16);
+    const fuelCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.036, 0.040, 0.022, 14),
+      mats.chrome,
+    );
+    fuelCap.position.set(0, baseChassisY + 0.555, fZ * 0.18);
+    seatGrp.add(seat, gripStrip, fuelCap);
 
+    [-1, 1].forEach((side) => {
+      const footwell = new THREE.Mesh(
+        createRoundedBoxGeo(0.18, 0.024, 0.34, 0.008, 2, 6),
+        mats.alloy,
+      );
+      footwell.position.set(side * (width * 0.24), baseChassisY + 0.16, -0.02);
+      seatGrp.add(footwell);
+    });
+    tagPart(seatGrp, 'Assento Anatômico e Estribos ATV', 0, 0.45, 0);
+    group.add(seatGrp);
+
+    const atvBarY = Math.max(height * 0.88, baseChassisY + 0.72);
+    const atvBarZ = fZ * 0.34;
+    const atvMountY = baseChassisY + 0.56;
+    const atvMountZ = fZ * 0.44;
     const atvBar = buildConnectedHandlebar(
       group,
       mats,
       {
         barW: width * 0.74,
-        barY: Math.max(height * 0.88, baseChassisY + 0.72),
-        barZ: fZ * 0.34,
-        mountY: baseChassisY + 0.56,
-        mountZ: fZ * 0.44,
+        barY: atvBarY,
+        barZ: atvBarZ,
+        mountY: atvMountY,
+        mountZ: atvMountZ,
         style: 'atv',
         sweepBack: 0.055,
         barRise: 0.032,
@@ -1109,7 +1199,41 @@ export function buildMotorcycleOrAtv(
       },
       cityMode,
     );
+
+    // Handlebar-mounted ATV Rugged Digital Cluster + 4x4/Diff-Lock LEDs & Key Cylinder
+    const atvDashGrp = new THREE.Group();
+    atvDashGrp.position.set(0, atvBarY - atvMountY + 0.056, atvBarZ - atvMountZ + 0.036);
+    atvDashGrp.rotation.x = 0.48;
+    const atvPod = new THREE.Mesh(
+      createRoundedBoxGeo(0.185, 0.090, 0.032, 0.012, 2, 8),
+      mats.trim,
+    );
+    const atvScreen = createCockpitScreenMesh(0.156, 0.068, mats.dashCluster, 0);
+    atvScreen.position.set(0, 0, -0.018);
+    atvDashGrp.add(atvPod, atvScreen);
+    if (!cityMode) {
+      [-0.038, 0, 0.038].forEach((lx, idx) => {
+        const ind = new THREE.Mesh(
+          new THREE.BoxGeometry(0.016, 0.008, 0.008),
+          idx === 0 ? mats.sirenAmber : idx === 1 ? mats.sirenBlue : mats.sirenRed,
+        );
+        ind.position.set(lx, 0.038, -0.018);
+        atvDashGrp.add(ind);
+      });
+      const atvKey = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.014, 0.016, 0.016, 10).rotateX(Math.PI / 2),
+        mats.chrome,
+      );
+      atvKey.position.set(0.068, -0.032, -0.016);
+      atvDashGrp.add(atvKey);
+    }
+    atvBar.add(atvDashGrp);
     animated.steeringPivots.push(atvBar);
+    setCockpitCameraFocus(
+      group,
+      new THREE.Vector3(0, atvBarY + 0.34, atvBarZ - 0.54),
+      new THREE.Vector3(0, atvBarY + 0.04, atvBarZ + 0.04),
+    );
 
     // 7. Four Chunky Balloon Quad Wheels (front wheels steered; tagPart AFTER positioning!)
     [fZ, rZ].forEach((wz) => {
@@ -2703,49 +2827,100 @@ export function buildMotorcycleOrAtv(
     cityMode,
   );
 
-  if (!cityMode) {
-    // Twin round gauges (Naked / Cruiser) or tucked cockpit TFT digital dash (Sport / Dirt / Maxi)
-    if (isNaked || isCruiser) {
-      frontForkPivot.add(
-        makeStrutBetween(
-          new THREE.Vector3(0, 0.025, 0.005),
-          new THREE.Vector3(0, 0.085, 0.025),
-          0.016,
-          0.014,
-          mats.trim,
-          6,
-        ),
+  // Twin round backlit analog/digital gauges (Naked / Cruiser) or tucked TFT digital cockpit (Sport / Dirt / Scooter)
+  if (isNaked || isCruiser) {
+    frontForkPivot.add(
+      makeStrutBetween(
+        new THREE.Vector3(0, 0.025, 0.005),
+        new THREE.Vector3(0, 0.085, 0.025),
+        0.016,
+        0.014,
+        mats.trim,
+        6,
+      ),
+    );
+    [-0.055, 0.055].forEach((gx, idx) => {
+      const podGrp = new THREE.Group();
+      podGrp.position.set(gx, 0.095, 0.036);
+      podGrp.rotation.x = 0.52;
+      const pod = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.043, 0.036, 0.048, cityMode ? 10 : 18).rotateX(Math.PI / 2),
+        isCruiser ? mats.chrome : mats.trim,
       );
-      [-0.055, 0.055].forEach((gx) => {
-        const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.038, 0.06, 12), mats.trim);
-        pod.rotation.x = Math.PI / 3;
-        pod.position.set(gx, 0.09, 0.04);
-        const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.064, 12), mats.sirenBlue);
-        dial.rotation.x = Math.PI / 3;
-        dial.position.copy(pod.position);
-        const podArm = makeStrutBetween(
-          new THREE.Vector3(0, 0.075, 0.025),
-          pod.position,
-          0.010,
-          0.010,
-          mats.trim,
-          6,
+      const bezelRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.041, 0.0042, 8, cityMode ? 14 : 22),
+        mats.chrome,
+      );
+      bezelRing.position.z = -0.024;
+      const dialGeo = new THREE.CircleGeometry(0.037, cityMode ? 14 : 24);
+      const uv = dialGeo.attributes.uv as THREE.BufferAttribute;
+      const uCenter = idx === 0 ? 0.24 : 0.76;
+      for (let k = 0; k < uv.count; k++) {
+        const ou = uv.getX(k) - 0.5;
+        const ov = uv.getY(k) - 0.5;
+        uv.setXY(k, uCenter + ou * 0.40, 0.56 + ov * 0.68);
+      }
+      uv.needsUpdate = true;
+      const dialFace = new THREE.Mesh(dialGeo, mats.dashCluster);
+      dialFace.rotation.y = Math.PI;
+      dialFace.position.z = -0.026;
+      dialFace.userData.noShadow = true;
+      podGrp.add(pod, bezelRing, dialFace);
+      const podArm = makeStrutBetween(
+        new THREE.Vector3(0, 0.075, 0.022),
+        podGrp.position,
+        0.010,
+        0.010,
+        mats.trim,
+        6,
+      );
+      frontForkPivot.add(podGrp, podArm);
+    });
+    if (!cityMode) {
+      [-0.014, 0, 0.014].forEach((lx, idx) => {
+        const tell = new THREE.Mesh(
+          new THREE.BoxGeometry(0.009, 0.006, 0.006),
+          idx === 0 ? mats.sirenAmber : idx === 1 ? mats.sirenBlue : mats.sirenRed,
         );
-        frontForkPivot.add(pod, dial, podArm);
+        tell.position.set(lx, 0.056, 0.004);
+        frontForkPivot.add(tell);
       });
-    } else {
-      const dashY = isFairedSport ? 0.032 : 0.035;
-      const dashZ = isFairedSport ? -0.018 : 0.015;
-      const tftBezel = new THREE.Mesh(createRoundedBoxGeo(0.110, 0.052, 0.015, 0.007, 1, 6), mats.trim);
-      tftBezel.position.set(0, dashY, dashZ);
-      tftBezel.rotation.x = -0.58;
-      const tftFace = new THREE.Mesh(new THREE.PlaneGeometry(0.092, 0.036), mats.sirenBlue);
-      tftFace.position.set(0, dashY + 0.004, dashZ - 0.0085);
-      tftFace.rotation.y = Math.PI;
-      tftFace.rotation.x = 0.58;
-      frontForkPivot.add(tftBezel, tftFace);
     }
+  } else {
+    const dashY = isFairedSport ? 0.038 : 0.044;
+    const dashZ = isFairedSport ? -0.014 : 0.018;
+    const tftGrp = new THREE.Group();
+    tftGrp.position.set(0, dashY, dashZ);
+    tftGrp.rotation.x = 0.54;
+    const tftBezel = new THREE.Mesh(
+      createRoundedBoxGeo(0.132, 0.062, 0.018, 0.007, 2, 8),
+      mats.trim,
+    );
+    const tftBrow = new THREE.Mesh(
+      createRoundedBoxGeo(0.138, 0.012, 0.032, 0.005, 1, 6),
+      mats.grille,
+    );
+    tftBrow.position.set(0, 0.032, -0.008);
+    const tftFace = createCockpitScreenMesh(0.114, 0.048, mats.dashCluster, 0);
+    tftFace.position.set(0, 0, -0.0105);
+    tftGrp.add(tftBezel, tftBrow, tftFace);
+    if (!cityMode) {
+      [-0.032, -0.016, 0, 0.016, 0.032].forEach((lx, idx) => {
+        const led = new THREE.Mesh(
+          new THREE.BoxGeometry(0.010, 0.005, 0.006),
+          idx < 2 ? mats.sirenBlue : idx === 2 ? mats.sirenAmber : mats.sirenRed,
+        );
+        led.position.set(lx, 0.025, -0.011);
+        tftGrp.add(led);
+      });
+    }
+    frontForkPivot.add(tftGrp);
   }
+  setCockpitCameraFocus(
+    group,
+    new THREE.Vector3(0, barY + 0.34, barZ - 0.52),
+    new THREE.Vector3(0, headY + 0.06, headZ + 0.02),
+  );
 
   // 8. Authentic Beveled Headlights with Translucent Lenses + Turn Signals + Beams & Taillight + Rear Plate
   if (isFairedSport || isMaxiScooter) {
@@ -3121,7 +3296,7 @@ export function buildMotorcycleOrAtv(
 }
 
 // =========================================================================
-// 8. WATERCRAFT (LOFTED 3D V-HULLS, DETAILED INTERIORS & OPENABLE DOORS)
+// 8. WATERCRAFT (REGRA SUPREMA: SMOOTH LOFTED V-HULLS, LATHE/TUBE/BEVEL & PBR)
 // =========================================================================
 interface LoftedHullOptions {
   vDepth: number;
@@ -3133,15 +3308,206 @@ interface LoftedHullOptions {
   stations?: number;
 }
 
+interface BoatHullStation {
+  z: number;
+  beamFactor: number;
+  beamW: number;
+  chineW: number;
+  sheerY: number;
+  keelY: number;
+  chineY: number;
+}
+
+function evalBoatHullStation(
+  length: number,
+  width: number,
+  hullH: number,
+  opts: Pick<LoftedHullOptions, 'vDepth' | 'bowLift'>,
+  t: number,
+): BoatHullStation {
+  const halfL = length * 0.5;
+  const maxBeam = width * 0.5;
+  const tc = THREE.MathUtils.clamp(t, 0, 1);
+  const z = -halfL + tc * length;
+
+  const beamFactor =
+    tc >= 0.999
+      ? 0
+      : tc < 0.35
+        ? 0.88 + 0.12 * Math.sin((tc / 0.35) * (Math.PI * 0.5))
+        : Math.pow(Math.max(0, 1 - (tc - 0.35) / 0.65), 0.58);
+
+  const beamW = maxBeam * beamFactor;
+  const chineW = beamW * 0.82;
+  const sheerY = hullH * (1 + opts.bowLift * Math.pow(tc, 1.75));
+  const keelY = tc < 0.55 ? 0.05 : 0.05 + hullH * (0.64 * Math.pow((tc - 0.55) / 0.45, 2.2));
+  const chineY = Math.min(sheerY - 0.02, keelY + hullH * opts.vDepth * (1 + tc * 0.35));
+
+  return { z, beamFactor, beamW, chineW, sheerY, keelY, chineY };
+}
+
+function createBoatGlassMaterial(cityMode = false, darkTint = false): THREE.MeshStandardMaterial {
+  if (cityMode) {
+    return new THREE.MeshStandardMaterial({
+      color: darkTint ? 0x22465e : 0x3b7699,
+      metalness: 0.14,
+      roughness: 0.08,
+      transparent: true,
+      opacity: darkTint ? 0.44 : 0.38,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+  }
+  return new THREE.MeshPhysicalMaterial({
+    color: darkTint ? 0x386985 : 0x62add1,
+    metalness: 0.06,
+    roughness: 0.04,
+    transmission: 0,
+    transparent: true,
+    opacity: darkTint ? 0.34 : 0.28,
+    depthWrite: false,
+    ior: 1.52,
+    reflectivity: 0.88,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    envMapIntensity: 1.45,
+    side: THREE.DoubleSide,
+  });
+}
+
+function createBoatSmoothLatheGeo(
+  points: THREE.Vector2[],
+  radialSegs: number,
+  scaleX = 1,
+  scaleY = 1,
+  scaleZ = 1,
+  rotateXRad = 0,
+): THREE.BufferGeometry {
+  const raw = new THREE.LatheGeometry(points, radialSegs);
+  if (rotateXRad !== 0) {
+    raw.rotateX(rotateXRad);
+  }
+  if (scaleX !== 1 || scaleY !== 1 || scaleZ !== 1) {
+    raw.scale(scaleX, scaleY, scaleZ);
+  }
+  raw.deleteAttribute('normal');
+  raw.deleteAttribute('uv');
+  const geo = mergeVertices(raw, 1e-4);
+  raw.dispose();
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createBoatCurvedWindshieldGeo(
+  wBot: number,
+  wTop: number,
+  hLen: number,
+  bowBot: number,
+  bowTop: number,
+  domeCrown: number,
+  segX = 28,
+  segY = 14,
+): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(1, 1, segX, segY);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i); // [-0.5, 0.5]
+    const py = pos.getY(i); // [-0.5, 0.5]
+    const v = py + 0.5;
+    const u = px * 2;
+    const halfW = THREE.MathUtils.lerp(wBot * 0.5, wTop * 0.5, v);
+    const bowAtV = THREE.MathUtils.lerp(bowBot, bowTop, v);
+    const wrapZ = (1 - u * u) * bowAtV;
+    const crownZ = Math.sin(v * Math.PI) * (1 - u * u * 0.45) * domeCrown;
+    pos.setXYZ(i, u * halfW, py * hLen, wrapZ + crownZ);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createBoatPropellerBladeGeo(radius: number, chord: number, cityMode = false): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-chord * 0.24, 0.01);
+  s.quadraticCurveTo(-chord * 0.56, radius * 0.45, -chord * 0.34, radius * 0.88);
+  s.quadraticCurveTo(0, radius * 1.04, chord * 0.42, radius * 0.84);
+  s.quadraticCurveTo(chord * 0.52, radius * 0.42, chord * 0.22, 0.01);
+  s.closePath();
+
+  const geo = createExtrudedProfile(
+    s,
+    0.016,
+    0.005,
+    0.005,
+    cityMode ? 1 : 3,
+    cityMode ? 6 : 14,
+    2,
+  );
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const py = pos.getY(i);
+    const px = pos.getX(i);
+    const pz = pos.getZ(i);
+    const rFrac = THREE.MathUtils.clamp(py / Math.max(0.05, radius), 0, 1);
+    const pitch = THREE.MathUtils.lerp(0.55, 0.28, rFrac);
+    const cosP = Math.cos(pitch);
+    const sinP = Math.sin(pitch);
+    const rx = px * cosP - pz * sinP;
+    const rz = px * sinP + pz * cosP;
+    pos.setXYZ(i, rx, py, rz - rFrac * rFrac * chord * 0.14);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createSculptedMarineSeat(
+  seatW: number,
+  seatH: number,
+  seatD: number,
+  mats: VehicleMaterialSet,
+  cityMode = false,
+): THREE.Group {
+  const grp = new THREE.Group();
+  const basePan = new THREE.Mesh(
+    createRoundedBoxGeo(seatW, seatH * 0.24, seatD, 0.045, cityMode ? 2 : 4, 10),
+    mats.interior,
+  );
+  grp.add(basePan);
+
+  const sideBolsters = new THREE.Mesh(
+    createSculptedPanelGeo(seatW * 0.94, seatH * 0.72, seatD * 0.28, 8, 6, 4, 0.045, (pos, idx, hx, hy) => {
+      const x = pos.getX(idx);
+      const y = pos.getY(idx);
+      const nx = Math.abs(x) / Math.max(0.05, hx);
+      const ny = (y + hy) / Math.max(0.05, hy * 2);
+      const forwardCup = Math.pow(nx, 1.8) * 0.055;
+      const topTaper = 1 - ny * 0.16;
+      pos.setXYZ(idx, x * topTaper, y, pos.getZ(idx) + forwardCup - ny * 0.04);
+    }),
+    mats.interior,
+  );
+  sideBolsters.position.set(0, seatH * 0.44, -seatD * 0.34);
+  grp.add(sideBolsters);
+
+  const headrest = new THREE.Mesh(
+    createRoundedBoxGeo(seatW * 0.56, seatH * 0.24, seatD * 0.24, 0.042, cityMode ? 2 : 4, 10),
+    mats.accent,
+  );
+  headrest.position.set(0, seatH * 0.86, -seatD * 0.38);
+  headrest.rotation.x = -0.10;
+  grp.add(headrest);
+
+  return grp;
+}
+
 function createLoftedBoatHullGeo(
   length: number,
   width: number,
   hullH: number,
   opts: LoftedHullOptions,
 ): THREE.BufferGeometry {
-  const N = opts.stations ?? 16;
-  const halfL = length * 0.5;
-  const maxBeam = width * 0.5;
+  const N = opts.stations ?? 28;
   const deckStartT = 1 - opts.deckRatio;
   const aftEndT = opts.aftDeckRatio;
 
@@ -3149,28 +3515,12 @@ function createLoftedBoatHullGeo(
 
   for (let i = 0; i <= N; i++) {
     const t = i / N; // 0 = stern (-halfL), 1 = bow (+halfL)
-    const z = -halfL + t * length;
-
-    // Planform beam curve: full aft/mid, tapering gracefully to bow stem
-    const beamFactor =
-      t >= 0.999
-        ? 0
-        : t < 0.35
-          ? 0.88 + 0.12 * Math.sin((t / 0.35) * (Math.PI * 0.5))
-          : Math.pow(Math.max(0, 1 - (t - 0.35) / 0.65), 0.58);
-
-    const beamW = maxBeam * beamFactor;
-    const chineW = beamW * 0.83;
-
-    // Sheer & keel rise gracefully toward bow
-    const sheerY = hullH * (1 + opts.bowLift * Math.pow(t, 1.75));
-    const keelY = t < 0.55 ? 0.05 : 0.05 + hullH * (0.64 * Math.pow((t - 0.55) / 0.45, 2.2));
-    const chineY = Math.min(sheerY - 0.02, keelY + hullH * opts.vDepth * (1 + t * 0.35));
+    const st = evalBoatHullStation(length, width, hullH, opts, t);
+    const { z, beamW, chineW, sheerY, keelY, chineY } = st;
 
     const innerBeamW = t > 0.94 ? 0 : Math.max(0, beamW - Math.min(opts.wallThick, beamW * 0.48));
     const innerFloorW = innerBeamW * 0.72;
 
-    // Determine cockpit recess vs raised foredeck / aft bulkhead
     let floorY = sheerY;
     if (t > aftEndT && t < deckStartT) {
       const targetFloor = Math.max(keelY + 0.12, hullH * opts.cockpitFloorRatio);
@@ -3179,37 +3529,55 @@ function createLoftedBoatHullGeo(
       const blend = Math.min(aftBlend, bowBlend);
       floorY = THREE.MathUtils.lerp(sheerY, targetFloor, blend);
     } else if (t >= deckStartT && t < 0.96) {
-      // Subtle cambered foredeck crown
-      floorY = sheerY + 0.045 * Math.sin(((t - deckStartT) / Math.max(0.05, 1 - deckStartT)) * Math.PI);
+      floorY =
+        sheerY +
+        0.048 * Math.sin(((t - deckStartT) / Math.max(0.05, 1 - deckStartT)) * Math.PI);
     }
+
+    const stbdShoulderX = THREE.MathUtils.lerp(chineW, beamW, 0.58) * 1.018;
+    const stbdShoulderY = THREE.MathUtils.lerp(chineY, sheerY, 0.48);
+    const stbdUpperX = beamW * 0.996;
+    const stbdUpperY = THREE.MathUtils.lerp(chineY, sheerY, 0.85);
+    const stbdCrownX = THREE.MathUtils.lerp(beamW, innerBeamW, 0.5);
+    const stbdCrownY = sheerY + (t > 0.95 ? 0.004 : 0.02);
 
     const ring: THREE.Vector3[] = [
       new THREE.Vector3(0, keelY, z), // 0: keel
-      new THREE.Vector3(chineW, chineY, z), // 1: stbd chine
-      new THREE.Vector3(beamW, sheerY, z), // 2: stbd outer gunwale
-      new THREE.Vector3(innerBeamW, sheerY, z), // 3: stbd inner gunwale
-      new THREE.Vector3(innerFloorW, floorY, z), // 4: stbd cockpit floor
-      new THREE.Vector3(0, floorY, z), // 5: centerline cockpit/deck
-      new THREE.Vector3(-innerFloorW, floorY, z), // 6: port cockpit floor
-      new THREE.Vector3(-innerBeamW, sheerY, z), // 7: port inner gunwale
-      new THREE.Vector3(-beamW, sheerY, z), // 8: port outer gunwale
-      new THREE.Vector3(-chineW, chineY, z), // 9: port chine
+      new THREE.Vector3(chineW * 0.52, THREE.MathUtils.lerp(keelY, chineY, 0.42), z), // 1: stbd deadrise belly
+      new THREE.Vector3(chineW, chineY, z), // 2: stbd chine
+      new THREE.Vector3(stbdShoulderX, stbdShoulderY, z), // 3: stbd flared freeboard
+      new THREE.Vector3(stbdUpperX, stbdUpperY, z), // 4: stbd upper sheer shoulder
+      new THREE.Vector3(beamW, sheerY, z), // 5: stbd outer gunwale
+      new THREE.Vector3(stbdCrownX, stbdCrownY, z), // 6: stbd rounded gunwale lip
+      new THREE.Vector3(innerBeamW, sheerY, z), // 7: stbd inner coaming
+      new THREE.Vector3(innerFloorW, floorY, z), // 8: stbd cockpit floor
+      new THREE.Vector3(0, floorY, z), // 9: centerline cockpit/deck
+      new THREE.Vector3(-innerFloorW, floorY, z), // 10: port cockpit floor
+      new THREE.Vector3(-innerBeamW, sheerY, z), // 11: port inner coaming
+      new THREE.Vector3(-stbdCrownX, stbdCrownY, z), // 12: port rounded gunwale lip
+      new THREE.Vector3(-beamW, sheerY, z), // 13: port outer gunwale
+      new THREE.Vector3(-stbdUpperX, stbdUpperY, z), // 14: port upper sheer shoulder
+      new THREE.Vector3(-stbdShoulderX, stbdShoulderY, z), // 15: port flared freeboard
+      new THREE.Vector3(-chineW, chineY, z), // 16: port chine
+      new THREE.Vector3(-chineW * 0.52, THREE.MathUtils.lerp(keelY, chineY, 0.42), z), // 17: port deadrise belly
     ];
     rings.push(ring);
   }
 
-  const M = 10;
+  const M = 18;
   const positions: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
 
   for (let i = 0; i <= N; i++) {
+    const vCoord = i / N;
     for (let j = 0; j < M; j++) {
       const p = rings[i][j];
       positions.push(p.x, p.y, p.z);
+      uvs.push(j / M, vCoord);
     }
   }
 
-  // Loft quads between longitudinal stations with verified outward normals
   for (let i = 0; i < N; i++) {
     for (let j = 0; j < M; j++) {
       const jNext = (j + 1) % M;
@@ -3223,8 +3591,7 @@ function createLoftedBoatHullGeo(
   }
 
   // Stern transom cap at i = 0 (normals pointing -Z)
-  // Fan from centerline floor/transom point (index 5) around outer hull & gunwale
-  const centerIdx = 5;
+  const centerIdx = 9;
   for (let j = 0; j < M; j++) {
     const jNext = (j + 1) % M;
     if (j === centerIdx || jNext === centerIdx) continue;
@@ -3233,6 +3600,7 @@ function createLoftedBoatHullGeo(
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -3243,32 +3611,42 @@ function addHullSheerStripes(
   length: number,
   width: number,
   hullH: number,
-  bowLift: number,
-  mat: THREE.Material,
+  hullOpts: Pick<LoftedHullOptions, 'vDepth' | 'bowLift'>,
+  stripeMat: THREE.Material,
+  rubRailMat: THREE.Material,
   cityMode: boolean,
 ) {
-  const halfL = length * 0.5;
-  const maxBeam = width * 0.5;
+  const tubSegs = cityMode ? 16 : 38;
+  const radSegs = cityMode ? 7 : 12;
+
   [-1, 1].forEach((side) => {
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 10; i++) {
-      const t = i / 10;
-      const z = -halfL + t * length;
-      const beamFactor =
-        t >= 0.999
-          ? 0
-          : t < 0.35
-            ? 0.88 + 0.12 * Math.sin((t / 0.35) * (Math.PI * 0.5))
-            : Math.pow(Math.max(0, 1 - (t - 0.35) / 0.65), 0.58);
-      const sheerY = hullH * (1 + bowLift * Math.pow(t, 1.75));
-      pts.push(new THREE.Vector3(side * (maxBeam * beamFactor * 1.005), sheerY - hullH * 0.14, z));
+    const stripePts: THREE.Vector3[] = [];
+    const railPts: THREE.Vector3[] = [];
+    const sampleSteps = cityMode ? 12 : 22;
+    for (let i = 0; i <= sampleSteps; i++) {
+      const t = i / sampleSteps;
+      const st = evalBoatHullStation(length, width, hullH, hullOpts, t);
+      const sx = THREE.MathUtils.lerp(st.chineW, st.beamW, 0.84) * 1.012;
+      const sy = THREE.MathUtils.lerp(st.chineY, st.sheerY, 0.78);
+      stripePts.push(new THREE.Vector3(side * sx, sy, st.z));
+      railPts.push(new THREE.Vector3(side * (st.beamW * 1.008), st.sheerY + 0.004, st.z));
     }
-    const curve = new THREE.CatmullRomCurve3(pts);
-    const tube = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, cityMode ? 12 : 24, 0.036, 8, false),
-      mat,
+
+    const stripeCurve = new THREE.CatmullRomCurve3(stripePts);
+    group.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(stripeCurve, tubSegs, 0.032, radSegs, false),
+        stripeMat,
+      ),
     );
-    group.add(tube);
+
+    const railCurve = new THREE.CatmullRomCurve3(railPts);
+    group.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(railCurve, tubSegs, 0.024, radSegs, false),
+        rubRailMat,
+      ),
+    );
   });
 }
 
@@ -3276,44 +3654,52 @@ function addBowPulpitRail(
   group: THREE.Group,
   length: number,
   width: number,
-  deckY: number,
+  hullH: number,
   bowLift: number,
   mat: THREE.Material,
   cityMode: boolean,
 ) {
-  const halfL = length * 0.5;
-  const maxBeam = width * 0.5;
   const railPts: THREE.Vector3[] = [];
-  const steps = 8;
+  const steps = cityMode ? 10 : 18;
   for (let i = 0; i <= steps; i++) {
     const u = -1 + (2 * i) / steps; // -1 port -> 0 bow -> +1 stbd
     const t = 1 - Math.abs(u) * 0.38;
-    const z = -halfL + t * length - 0.08;
-    const beamFactor =
-      t >= 0.999 ? 0 : Math.pow(Math.max(0, 1 - (t - 0.35) / 0.65), 0.58);
-    const x = Math.sign(u) * maxBeam * beamFactor * 0.86;
-    const y = deckY * (1 + bowLift * Math.pow(t, 1.75)) + 0.24;
-    railPts.push(new THREE.Vector3(x, y, z));
+    const st = evalBoatHullStation(length, width, hullH, { vDepth: 0.3, bowLift }, t);
+    const x = Math.sign(u) * st.beamW * 0.85;
+    const y = st.sheerY + 0.25;
+    railPts.push(new THREE.Vector3(x, y, st.z - 0.08));
   }
   const railCurve = new THREE.CatmullRomCurve3(railPts);
   const rail = new THREE.Mesh(
-    new THREE.TubeGeometry(railCurve, cityMode ? 12 : 24, 0.02, 8, false),
+    new THREE.TubeGeometry(railCurve, cityMode ? 16 : 36, 0.022, cityMode ? 8 : 12, false),
     mat,
   );
   tagPart(rail, 'Guarda-Mancebo Inox de Proa', 0, 0.35, 0.35);
   group.add(rail);
 
-  [0, 2, 4, 6, 8].forEach((idx) => {
+  const stanchionIndices = [
+    0,
+    Math.round(steps * 0.25),
+    Math.round(steps * 0.5),
+    Math.round(steps * 0.75),
+    steps,
+  ];
+  stanchionIndices.forEach((idx) => {
     const p = railPts[idx];
     const stanchion = makeStrutBetween(
-      new THREE.Vector3(p.x, p.y - 0.24, p.z),
+      new THREE.Vector3(p.x, p.y - 0.25, p.z),
       p,
-      0.016,
-      0.016,
+      0.015,
+      0.017,
       mat,
-      8,
+      cityMode ? 8 : 14,
     );
-    group.add(stanchion);
+    const flange = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.032, 0.018, cityMode ? 8 : 14),
+      mat,
+    );
+    flange.position.set(p.x, p.y - 0.242, p.z);
+    group.add(stanchion, flange);
   });
 }
 
@@ -3328,56 +3714,163 @@ function addMarineHelmConsole(
   animated?: BuiltVehicle['animatedParts'],
 ) {
   const helm = new THREE.Group();
+  const consW = Math.min(0.84, width * 0.38);
   const cons = new THREE.Mesh(
-    createRoundedBoxGeo(Math.min(0.82, width * 0.38), 0.72, 0.48, 0.06, 3, 10),
+    createSculptedPanelGeo(consW, 0.72, 0.48, 8, 6, 6, 0.06, (pos, idx, _hx, hy) => {
+      const y = pos.getY(idx);
+      const ny = THREE.MathUtils.clamp((y + hy) / Math.max(0.1, hy * 2), 0, 1);
+      pos.setZ(idx, pos.getZ(idx) * THREE.MathUtils.lerp(1.04, 0.86, ny));
+    }),
     mats.secondary,
   );
   cons.position.set(0, 0.36, 0);
   helm.add(cons);
 
   const binnacle = new THREE.Mesh(
-    createRoundedBoxGeo(Math.min(0.68, width * 0.32), 0.16, 0.26, 0.03, 2, 8),
+    createRoundedBoxGeo(Math.min(0.74, width * 0.35), 0.15, 0.27, 0.04, cityMode ? 2 : 4, 10),
     mats.trim,
   );
-  binnacle.position.set(0, 0.74, 0.04);
+  binnacle.position.set(0, 0.74, 0.045);
   helm.add(binnacle);
 
-  const gpsScreen = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 0.03), mats.sirenBlue);
-  gpsScreen.position.set(-0.08, 0.75, -0.09);
-  gpsScreen.rotation.x = -0.25;
-  helm.add(gpsScreen);
+  // Primary Marine Chartplotter / Radar MFD Screen tilted upward toward helmsman
+  const gpsPanelGrp = new THREE.Group();
+  gpsPanelGrp.position.set(-0.11, 0.785, -0.112);
+  gpsPanelGrp.rotation.order = 'YXZ';
+  gpsPanelGrp.rotation.set(0.26, 0.06, 0);
+  const gpsFrame = new THREE.Mesh(
+    createRoundedBoxGeo(0.26, 0.15, 0.030, 0.012, 2, 8),
+    mats.chrome,
+  );
+  const gpsScreen = createCockpitScreenMesh(0.23, 0.125, mats.dashMarine, 0);
+  gpsScreen.position.set(0, 0, -0.017);
+  gpsPanelGrp.add(gpsFrame, gpsScreen);
+  helm.add(gpsPanelGrp);
 
-  // Stainless 3-spoke marine helm wheel inside tilted column mount
+  // Secondary Marine Engine Cluster + Dual Chrome RPM/Speed Bezels
+  const engPanelGrp = new THREE.Group();
+  engPanelGrp.position.set(0.14, 0.78, -0.112);
+  engPanelGrp.rotation.x = 0.26;
+  const engFrame = new THREE.Mesh(
+    createRoundedBoxGeo(0.20, 0.115, 0.024, 0.01, 2, 6),
+    mats.grille,
+  );
+  const engScreen = createCockpitScreenMesh(0.178, 0.092, mats.dashCluster, 0);
+  engScreen.position.set(0, 0, -0.0135);
+  engPanelGrp.add(engFrame, engScreen);
+  if (!cityMode) {
+    [-0.045, 0.045].forEach((rx) => {
+      const dialRing = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.004, 8, 18), mats.chrome);
+      dialRing.position.set(rx, 0.002, -0.015);
+      engPanelGrp.add(dialRing);
+    });
+  }
+  helm.add(engPanelGrp);
+
+  if (!cityMode) {
+    // Magnetic Binnacle Dome Compass + Illuminated Marine Rocker Switch Row + VHF Radio + Footrest Rail
+    const compassBase = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.052, 0.032, 16), mats.trim);
+    compassBase.position.set(0, 0.835, 0.06);
+    const compassDome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.038, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      mats.glass,
+    );
+    compassDome.position.set(0, 0.848, 0.06);
+    compassDome.userData.noShadow = true;
+    helm.add(compassBase, compassDome);
+
+    [-0.18, -0.13, -0.08, -0.03, 0.02].forEach((sx, idx) => {
+      const rocker = new THREE.Mesh(
+        new THREE.BoxGeometry(0.022, 0.016, 0.012),
+        idx === 0 ? mats.sirenRed : idx === 2 ? mats.sirenAmber : mats.sirenBlue,
+      );
+      rocker.position.set(sx, 0.625, -0.19);
+      helm.add(rocker);
+    });
+
+    const vhfMic = new THREE.Mesh(
+      createRoundedBoxGeo(0.046, 0.085, 0.036, 0.012, 2, 6),
+      mats.grille,
+    );
+    vhfMic.position.set(-0.24, 0.56, -0.18);
+    const footRail = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.014, consW * 0.84, 12).rotateZ(Math.PI / 2),
+      mats.chrome,
+    );
+    footRail.position.set(0, 0.09, -0.26);
+    helm.add(vhfMic, footRail);
+  }
+
+  // Stainless 3-spoke marine helm wheel inside tilted LatheGeometry steering column hub
   const wheelMount = new THREE.Group();
   wheelMount.position.set(0.12, 0.68, -0.24);
   wheelMount.rotation.x = 0.42;
 
+  const colHubPts = [
+    new THREE.Vector2(0.056, -0.08),
+    new THREE.Vector2(0.048, 0.0),
+    new THREE.Vector2(0.034, 0.055),
+    new THREE.Vector2(0.0, 0.065),
+  ];
+  const colHub = new THREE.Mesh(
+    createBoatSmoothLatheGeo(colHubPts, cityMode ? 14 : 24, 1, 1, 1, Math.PI / 2),
+    mats.chrome,
+  );
+  colHub.position.z = -0.02;
+  wheelMount.add(colHub);
+
   const wheelGrp = new THREE.Group();
   wheelGrp.add(
-    new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.018, 8, cityMode ? 14 : 24), mats.chrome),
+    new THREE.Mesh(
+      new THREE.TorusGeometry(0.165, 0.019, cityMode ? 8 : 14, cityMode ? 16 : 32),
+      mats.chrome,
+    ),
   );
   for (let s = 0; s < 3; s++) {
     const a = (s * Math.PI * 2) / 3;
-    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.15, 0.014), mats.chrome);
-    sp.position.set(Math.sin(a) * 0.075, Math.cos(a) * 0.075, 0);
-    sp.rotation.z = -a;
-    wheelGrp.add(sp);
+    wheelGrp.add(
+      makeStrutBetween(
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(Math.sin(a) * 0.155, Math.cos(a) * 0.155, 0),
+        0.011,
+        0.009,
+        mats.chrome,
+        cityMode ? 6 : 10,
+      ),
+    );
   }
+  const spinnerCap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.036, 0.04, 0.03, cityMode ? 12 : 20),
+    mats.trim,
+  );
+  spinnerCap.rotation.x = Math.PI / 2;
+  wheelGrp.add(spinnerCap);
+
   wheelMount.add(wheelGrp);
   helm.add(wheelMount);
   animated?.steeringWheels.push(wheelGrp);
 
-  // Twin chrome throttle levers
+  // Twin chrome throttle levers with rounded spherical knobs
   const thrBase = new THREE.Mesh(
-    createRoundedBoxGeo(0.1, 0.08, 0.16, 0.02, 2, 6),
+    createRoundedBoxGeo(0.11, 0.08, 0.17, 0.024, 3, 8),
     mats.chrome,
   );
   thrBase.position.set(0.28, 0.74, -0.04);
   helm.add(thrBase);
-  const thrLever = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 8), mats.accent);
-  thrLever.position.set(0.28, 0.82, -0.04);
-  thrLever.rotation.x = 0.28;
-  helm.add(thrLever);
+  [-0.022, 0.022].forEach((lx) => {
+    const thrLever = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.01, 0.012, 0.16, cityMode ? 8 : 14),
+      mats.chrome,
+    );
+    thrLever.position.set(0.28 + lx, 0.82, -0.04);
+    thrLever.rotation.x = 0.28;
+    const knob = new THREE.Mesh(
+      new THREE.SphereGeometry(0.019, cityMode ? 10 : 16, cityMode ? 8 : 12),
+      mats.accent,
+    );
+    knob.position.set(0.28 + lx, 0.89, -0.018);
+    helm.add(thrLever, knob);
+  });
 
   helm.position.set(sideOffset, floorY, helmZ);
   tagPart(helm, 'Console de Comando e Timão Náutico', 0, 0.35, 0.15);
@@ -3391,99 +3884,81 @@ function addFramedBoatWindshield(
   frontZ: number,
   h: number,
   mats: VehicleMaterialSet,
+  glassMat: THREE.Material,
   cityMode = false,
 ) {
   const wsGrp = new THREE.Group();
-  const centerW = width * 0.46;
-  const wingLen = width * 0.34;
-  const wingX = centerW * 0.5 + wingLen * 0.42;
-  const tilt = 0.58;
+  const wBot = width * 0.96;
+  const wTop = width * 0.86;
+  const bowDepth = Math.min(0.46, width * 0.24);
+  const tilt = 0.56;
   const topY = h * Math.cos(tilt);
   const topDropZ = h * Math.sin(tilt);
 
-  // Center raked trapezoidal windshield pane + upper & side mullions
-  const centerPane = new THREE.Mesh(
-    createTrapezoidGlassGeo(centerW * 1.06, centerW * 0.94, h * 0.96, 0.022),
-    mats.glass,
+  // Curved wrap-around panoramic marine glass
+  const wsGeo = createBoatCurvedWindshieldGeo(
+    wBot,
+    wTop,
+    h * 1.02,
+    bowDepth,
+    bowDepth * 0.88,
+    0.04,
+    cityMode ? 16 : 32,
+    cityMode ? 6 : 12,
   );
-  centerPane.position.set(0, topY * 0.5, frontZ - topDropZ * 0.5);
-  centerPane.rotation.x = -tilt;
-  centerPane.userData.noShadow = true;
-  centerPane.renderOrder = 2;
-  wsGrp.add(centerPane);
+  const wsMesh = new THREE.Mesh(wsGeo, glassMat);
+  wsMesh.position.set(0, topY * 0.5, frontZ - bowDepth - topDropZ * 0.5);
+  wsMesh.rotation.x = -tilt;
+  wsMesh.userData.noShadow = true;
+  wsMesh.renderOrder = 2;
+  wsGrp.add(wsMesh);
 
-  // Top header bar across center & side wings
-  const topHeader = new THREE.Mesh(
-    createRoundedBoxGeo(centerW * 0.98, 0.036, 0.042, 0.012, 2, 8),
+  // Curved stainless upper header rail & lower coaming gasket wrapping windshield edge
+  const segX = cityMode ? 12 : 24;
+  const radSeg = cityMode ? 6 : 12;
+  const topPts: THREE.Vector3[] = [];
+  const botPts: THREE.Vector3[] = [];
+  for (let i = 0; i <= segX; i++) {
+    const u = -1 + (2 * i) / segX;
+    const zCurveBot = (1 - u * u) * bowDepth;
+    const zCurveTop = (1 - u * u) * (bowDepth * 0.88);
+    botPts.push(new THREE.Vector3(u * wBot * 0.5, 0.01, frontZ - bowDepth + zCurveBot));
+    topPts.push(
+      new THREE.Vector3(u * wTop * 0.5, topY, frontZ - bowDepth - topDropZ + zCurveTop),
+    );
+  }
+  const topRail = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(topPts), segX, 0.022, radSeg, false),
     mats.chrome,
   );
-  topHeader.position.set(0, topY, frontZ - topDropZ);
-  wsGrp.add(topHeader);
+  const botSeal = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(botPts), segX, 0.02, radSeg, false),
+    mats.trim,
+  );
+  wsGrp.add(topRail, botSeal);
 
+  // Swept A-pillar & outer corner mullions
   [-1, 1].forEach((side) => {
-    // Center A-pillar mullion
-    wsGrp.add(
-      makeStrutBetween(
-        new THREE.Vector3(side * (centerW * 0.52), 0, frontZ),
-        new THREE.Vector3(side * (centerW * 0.47), topY, frontZ - topDropZ),
-        0.02,
-        0.024,
-        mats.chrome,
-        cityMode ? 6 : 10,
-      ),
+    const uMid = side * 0.52;
+    const pBotMid = new THREE.Vector3(
+      uMid * wBot * 0.5,
+      0.01,
+      frontZ - bowDepth + (1 - uMid * uMid) * bowDepth,
     );
-
-    // Swept side glass wing flush between A-pillar and rear wing post
-    const wingShape = new THREE.Shape();
-    wingShape.moveTo(0, 0);
-    wingShape.lineTo(-wingLen, 0);
-    wingShape.lineTo(-wingLen * 0.86, topY);
-    wingShape.lineTo(-topDropZ, topY);
-    wingShape.closePath();
-
-    const wingGeo = new THREE.ShapeGeometry(wingShape);
-    wingGeo.rotateY(-Math.PI / 2);
-    const pos = wingGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const py = pos.getY(i);
-      const t = THREE.MathUtils.clamp(py / topY, 0, 1);
-      const pz = pos.getZ(i);
-      const backFraction = THREE.MathUtils.clamp(-pz / wingLen, 0, 1);
-      const baseX = THREE.MathUtils.lerp(centerW * 0.52, wingX, backFraction);
-      pos.setX(i, side * (baseX - t * 0.05));
-    }
-    wingGeo.computeVertexNormals();
-    const wingPane = new THREE.Mesh(wingGeo, mats.glass);
-    wingPane.position.z = frontZ;
-    wingPane.userData.noShadow = true;
-    wingPane.renderOrder = 2;
-    wsGrp.add(wingPane);
-
-    // Side top rail + aft post
-    wsGrp.add(
-      makeStrutBetween(
-        new THREE.Vector3(side * (centerW * 0.47), topY, frontZ - topDropZ),
-        new THREE.Vector3(side * (wingX - 0.05), topY, frontZ - wingLen * 0.86),
-        0.018,
-        0.018,
-        mats.chrome,
-        8,
-      ),
+    const pTopMid = new THREE.Vector3(
+      uMid * wTop * 0.5,
+      topY,
+      frontZ - bowDepth - topDropZ + (1 - uMid * uMid) * bowDepth * 0.88,
     );
-    wsGrp.add(
-      makeStrutBetween(
-        new THREE.Vector3(side * wingX, 0, frontZ - wingLen),
-        new THREE.Vector3(side * (wingX - 0.05), topY, frontZ - wingLen * 0.86),
-        0.02,
-        0.022,
-        mats.chrome,
-        8,
-      ),
-    );
+    wsGrp.add(makeStrutBetween(pBotMid, pTopMid, 0.016, 0.018, mats.chrome, radSeg));
+
+    const pBotEnd = new THREE.Vector3(side * wBot * 0.5, 0.01, frontZ - bowDepth);
+    const pTopEnd = new THREE.Vector3(side * wTop * 0.5, topY, frontZ - bowDepth - topDropZ);
+    wsGrp.add(makeStrutBetween(pBotEnd, pTopEnd, 0.02, 0.022, mats.chrome, radSeg));
   });
 
   wsGrp.position.y = baseY;
-  tagPart(wsGrp, 'Para-brisa Náutico Envolvente com Moldura Inox', 0, 0.38, 0.15);
+  tagPart(wsGrp, 'Para-brisa Náutico Panorâmico Curvo', 0, 0.38, 0.15);
   group.add(wsGrp);
 }
 
@@ -3496,7 +3971,13 @@ export function buildWatercraft(
   const group = new THREE.Group();
   const { length, width, height } = v.dimensions;
   const g = v.geometry;
-  const halfL = length / 2;
+  const halfL = length * 0.5;
+  const radSegs = cityMode ? 16 : 36;
+
+  // Dedicated transparent reflective PBR marine glass
+  const nauticGlass = createBoatGlassMaterial(cityMode, g.archetype === 'jetski');
+  const nauticDarkGlass = createBoatGlassMaterial(cityMode, true);
+  group.userData.extraMaterials = [nauticGlass, nauticDarkGlass];
 
   const hullH =
     g.archetype === 'tugboat'
@@ -3516,7 +3997,7 @@ export function buildWatercraft(
           aftDeckRatio: 0.08,
           cockpitFloorRatio: 0.58,
           wallThick: 0.1,
-          stations: cityMode ? 8 : 16,
+          stations: cityMode ? 12 : 26,
         }
       : g.archetype === 'tugboat'
         ? {
@@ -3526,7 +4007,7 @@ export function buildWatercraft(
             aftDeckRatio: 0.34,
             cockpitFloorRatio: 0.72,
             wallThick: 0.2,
-            stations: cityMode ? 10 : 18,
+            stations: cityMode ? 14 : 28,
           }
         : g.archetype === 'yacht'
           ? {
@@ -3536,7 +4017,7 @@ export function buildWatercraft(
               aftDeckRatio: 0.06,
               cockpitFloorRatio: 0.48,
               wallThick: 0.22,
-              stations: cityMode ? 10 : 18,
+              stations: cityMode ? 16 : 32,
             }
           : g.archetype === 'rib_boat'
             ? {
@@ -3546,7 +4027,7 @@ export function buildWatercraft(
                 aftDeckRatio: 0.06,
                 cockpitFloorRatio: 0.42,
                 wallThick: 0.14,
-                stations: cityMode ? 10 : 16,
+                stations: cityMode ? 12 : 26,
               }
             : {
                 vDepth: 0.38,
@@ -3555,34 +4036,59 @@ export function buildWatercraft(
                 aftDeckRatio: 0.05,
                 cockpitFloorRatio: 0.4,
                 wallThick: Math.min(0.22, width * 0.1),
-                stations: cityMode ? 10 : 18,
+                stations: cityMode ? 14 : 30,
               };
 
-  // 1. Lofted Multi-Station Deep-V 3D Hull + Hollowed Cockpit Tub
+  // 1. High-resolution Lofted Multi-Station Deep-V 3D Hull + Gunwale Rub-Rail & Sheer Boot-Stripe
   const hullGeo = createLoftedBoatHullGeo(length, width, hullH, hullOpts);
   const hull = new THREE.Mesh(hullGeo, mats.body);
   tagPart(hull, 'Casco 3D em V Profundo Esculpido', 0, -0.15, 0);
   group.add(hull);
 
-  // Curved Sheer Boot-Stripe hugging both hull sides
-  addHullSheerStripes(group, length, width, hullH, hullOpts.bowLift, mats.liveryStripe, cityMode);
+  addHullSheerStripes(
+    group,
+    length,
+    width,
+    hullH,
+    hullOpts,
+    mats.liveryStripe,
+    g.archetype === 'tugboat' ? mats.rubber : mats.chrome,
+    cityMode,
+  );
 
   const floorY = hullH * hullOpts.cockpitFloorRatio + 0.025;
 
-  // 2. Archetype-specific Superstructure, Interior & Articulated Doors/Hatches
+  // 2. Archetype-specific Superstructure, Sculpted Interiors & Articulated Doors/Hatches
   if (g.archetype === 'jetski') {
     const engineBay = createEngineBayAssembly(width * 0.42, length * 0.34, mats, false);
     engineBay.position.set(0, hullH * 0.62, -0.2);
     group.add(engineBay);
 
+    // Sculpted hydrodynamic front bow hood with smooth camber & bevel
     const bowPivot = new THREE.Group();
     bowPivot.position.set(0, hullH * 0.94, halfL * 0.08);
-    const cowling = new THREE.Mesh(
-      createRoundedBoxGeo(width * 0.7, 0.18, length * 0.42, 0.08, cityMode ? 2 : 5, 14),
-      mats.body,
+    const cowlingGeo = createSculptedPanelGeo(
+      width * 0.72,
+      0.19,
+      length * 0.44,
+      10,
+      5,
+      12,
+      0.085,
+      (pos, idx, hx, hy, hz) => {
+        const x = pos.getX(idx);
+        const y = pos.getY(idx);
+        const z = pos.getZ(idx);
+        const nz = THREE.MathUtils.clamp((z + hz) / Math.max(0.1, hz * 2), 0, 1);
+        const nx = Math.abs(x) / Math.max(0.1, hx);
+        const widthTaper = THREE.MathUtils.lerp(1.0, 0.42, Math.pow(nz, 1.45));
+        const crown = (1 - nx * nx * 0.7) * Math.sin(nz * Math.PI) * 0.06;
+        pos.setXYZ(idx, x * widthTaper, y + crown - Math.pow(nz, 1.6) * hy * 0.35, z);
+      },
     );
+    const cowling = new THREE.Mesh(cowlingGeo, mats.body);
     cowling.position.set(0, 0.02, length * 0.18);
-    cowling.rotation.x = 0.16;
+    cowling.rotation.x = 0.14;
     bowPivot.add(cowling);
     tagPart(bowPivot, 'Carenagem Frontal Jet Ski (Porta-Objetos)', 0, 0.28, 0.2);
     group.add(bowPivot);
@@ -3590,22 +4096,45 @@ export function buildWatercraft(
       registerOpenable(animated, bowPivot, 'Capô Frontal Jet Ski', { x: -0.65 });
     }
 
+    // Ergonomic sculpted bolstered saddle seat (stepped rider + passenger contours)
     const seatPivot = new THREE.Group();
     seatPivot.position.set(0, hullH * 0.86, 0.14);
-    const seat = new THREE.Mesh(
-      createRoundedBoxGeo(width * 0.42, 0.22, length * 0.44, 0.085, cityMode ? 2 : 5, 14),
-      mats.interior,
+    const seatGeo = createSculptedPanelGeo(
+      width * 0.44,
+      0.24,
+      length * 0.46,
+      10,
+      5,
+      12,
+      0.09,
+      (pos, idx, hx, hy, hz) => {
+        const x = pos.getX(idx);
+        const y = pos.getY(idx);
+        const z = pos.getZ(idx);
+        const nz = THREE.MathUtils.clamp((z + hz) / Math.max(0.1, hz * 2), 0, 1); // 0 rear -> 1 front
+        const nx = Math.abs(x) / Math.max(0.1, hx);
+        const waist = 1 - 0.18 * Math.sin(nz * Math.PI) * (1 - nx * 0.4);
+        const lumbarStep = nz > 0.38 && nz < 0.56 ? 0.055 * Math.sin(((nz - 0.38) / 0.18) * Math.PI) : 0;
+        pos.setXYZ(idx, x * waist, y + lumbarStep - (y > 0 ? nx * nx * hy * 0.18 : 0), z);
+      },
     );
+    const seat = new THREE.Mesh(seatGeo, mats.interior);
     seat.position.set(0, 0.08, -length * 0.19);
-    seatPivot.add(seat);
+    const seatStripe = new THREE.Mesh(
+      createRoundedBoxGeo(width * 0.24, 0.04, length * 0.36, 0.018, 2, 8),
+      mats.accent,
+    );
+    seatStripe.position.set(0, 0.18, -length * 0.19);
+    seatPivot.add(seat, seatStripe);
     tagPart(seatPivot, 'Banco Náutico Ergonômico (Acesso Motor)', 0, 0.35, 0);
     group.add(seatPivot);
     if (!cityMode) {
       registerOpenable(animated, seatPivot, 'Banco Motor Jet Ski', { x: 0.72 });
     }
 
+    // Sculpted console binnacle + textured marine TFT chartplotter + safety lanyard + traction pads
     const helm = new THREE.Mesh(
-      createRoundedBoxGeo(width * 0.46, 0.28, 0.4, 0.08, 4, 12),
+      createSculptedPanelGeo(width * 0.48, 0.29, 0.42, 8, 5, 8, 0.08),
       mats.secondary,
     );
     helm.position.set(0, hullH + 0.18, 0.38);
@@ -3613,20 +4142,68 @@ export function buildWatercraft(
     tagPart(helm, 'Coluna de Direção e Painel Digital', 0, 0.35, 0.2);
     group.add(helm);
 
-    const dashScreen = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 0.03), mats.sirenBlue);
-    dashScreen.position.set(0, hullH + 0.29, 0.34);
-    dashScreen.rotation.x = -0.5;
-    group.add(dashScreen);
-
-    const wind = new THREE.Mesh(
-      createTrapezoidGlassGeo(width * 0.42, width * 0.32, 0.18, 0.022),
-      mats.glass,
+    const jetDashGrp = new THREE.Group();
+    jetDashGrp.position.set(0, hullH + 0.335, 0.295);
+    jetDashGrp.rotation.x = 0.48;
+    const dashBezel = new THREE.Mesh(
+      createRoundedBoxGeo(0.23, 0.112, 0.030, 0.012, 2, 8),
+      mats.trim,
     );
-    wind.position.set(0, hullH + 0.36, 0.43);
+    const dashVisor = new THREE.Mesh(
+      createRoundedBoxGeo(0.24, 0.018, 0.044, 0.008, 2, 6),
+      mats.secondary,
+    );
+    dashVisor.position.set(0, 0.058, -0.012);
+    const dashScreen = createCockpitScreenMesh(0.205, 0.088, mats.dashMarine, 0);
+    dashScreen.position.set(0, 0, -0.0165);
+    jetDashGrp.add(dashBezel, dashVisor, dashScreen);
+    if (!cityMode) {
+      [-0.04, 0.04].forEach((bx, idx) => {
+        const modeBtn = new THREE.Mesh(
+          new THREE.BoxGeometry(0.018, 0.010, 0.008),
+          idx === 0 ? mats.sirenAmber : mats.sirenBlue,
+        );
+        modeBtn.position.set(bx, -0.048, -0.016);
+        jetDashGrp.add(modeBtn);
+      });
+      const lanyardPost = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.014, 0.016, 0.022, 10).rotateX(Math.PI / 2),
+        mats.sirenRed,
+      );
+      lanyardPost.position.set(-0.08, hullH + 0.25, 0.24);
+      const gloveLid = new THREE.Mesh(
+        createRoundedBoxGeo(width * 0.26, 0.032, 0.16, 0.012, 2, 6),
+        mats.trim,
+      );
+      gloveLid.position.set(0, hullH + 0.24, 0.56);
+      group.add(lanyardPost, gloveLid);
+      [-1, 1].forEach((side) => {
+        const deckPad = new THREE.Mesh(
+          createRoundedBoxGeo(width * 0.18, 0.016, length * 0.44, 0.006, 1, 4),
+          mats.grille,
+        );
+        deckPad.position.set(side * (width * 0.26), hullH + 0.02, -length * 0.10);
+        group.add(deckPad);
+      });
+    }
+    group.add(jetDashGrp);
+
+    const windGeo = createBoatCurvedWindshieldGeo(
+      width * 0.44,
+      width * 0.32,
+      0.20,
+      0.09,
+      0.06,
+      0.025,
+      cityMode ? 12 : 24,
+      cityMode ? 5 : 10,
+    );
+    const wind = new THREE.Mesh(windGeo, nauticDarkGlass);
+    wind.position.set(0, hullH + 0.36, 0.38);
     wind.rotation.x = -0.58;
     wind.userData.noShadow = true;
     wind.renderOrder = 2;
-    tagPart(wind, 'Defletor Acrílico Transparente', 0, 0.45, 0.25);
+    tagPart(wind, 'Defletor Acrílico Transparente Curvo', 0, 0.45, 0.25);
     group.add(wind);
 
     const jetBar = buildConnectedHandlebar(
@@ -3646,22 +4223,72 @@ export function buildWatercraft(
       cityMode,
     );
     animated.steeringPivots.push(jetBar);
+    setCockpitCameraFocus(
+      group,
+      new THREE.Vector3(0, hullH + 0.66, -0.26),
+      new THREE.Vector3(0, hullH + 0.30, 0.34),
+    );
+
+    // Optional Police Guard Coast LED Lightbar on bow fairing (VHC-83)
+    if (g.attachments.includes('lightbar_police')) {
+      const lb = new THREE.Group();
+      const lbW = Math.min(0.46, width * 0.36);
+      const lbBase = new THREE.Mesh(
+        createRoundedBoxGeo(lbW, 0.055, 0.15, 0.022, 3, 8),
+        mats.trim,
+      );
+      const podL = new THREE.Mesh(
+        createRoundedBoxGeo(lbW * 0.43, 0.08, 0.13, 0.028, 3, 8),
+        mats.sirenRed,
+      );
+      podL.position.set(-lbW * 0.24, 0.026, 0);
+      const podR = new THREE.Mesh(
+        createRoundedBoxGeo(lbW * 0.43, 0.08, 0.13, 0.028, 3, 8),
+        mats.sirenBlue,
+      );
+      podR.position.set(lbW * 0.24, 0.026, 0);
+      lb.add(lbBase, podL, podR);
+      const bowSt = evalBoatHullStation(length, width, hullH, hullOpts, 0.74);
+      lb.position.set(0, bowSt.sheerY + 0.065, bowSt.z);
+      lb.rotation.x = -0.08;
+      tagPart(lb, 'Giroflex LED Guarda Costeira', 0, 0.55, 0.2);
+      group.add(lb);
+    }
+
+    // Optional Touring Ski/Wake Tower (VHC-84)
+    if (g.attachments.includes('ski_wake_tower')) {
+      const archR = width * 0.36;
+      const archY = hullH + 0.48;
+      const towerCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-width * 0.34, hullH * 0.94, -halfL * 0.36),
+        new THREE.Vector3(-archR * 0.88, archY + 0.22, -halfL * 0.42),
+        new THREE.Vector3(0, archY + 0.32, -halfL * 0.44),
+        new THREE.Vector3(archR * 0.88, archY + 0.22, -halfL * 0.42),
+        new THREE.Vector3(width * 0.34, hullH * 0.94, -halfL * 0.36),
+      ]);
+      const tower = new THREE.Mesh(
+        new THREE.TubeGeometry(towerCurve, cityMode ? 16 : 32, 0.028, cityMode ? 8 : 14, false),
+        mats.chrome,
+      );
+      tagPart(tower, 'Torre de Esqui e Wakeboard Cromada', 0, 0.55, -0.2);
+      group.add(tower);
+    }
 
     [-1, 1].forEach((side) => {
       const hl = new THREE.Mesh(
-        createRoundedBoxGeo(0.09, 0.048, 0.06, 0.015, 2, 6),
+        createRoundedBoxGeo(0.09, 0.048, 0.06, 0.018, 2, 8),
         mats.headlight,
       );
       hl.position.set(side * (width * 0.14), hullH * 1.18, halfL * 0.62);
       const beam = createHeadlightBeamMesh(3.4, 0.56, 0.08);
       beam.position.set(side * (width * 0.14), hullH * 1.18, halfL * 0.66);
       const fBlink = new THREE.Mesh(
-        createRoundedBoxGeo(0.055, 0.032, 0.04, 0.01, 2, 6),
+        createRoundedBoxGeo(0.055, 0.032, 0.04, 0.012, 2, 6),
         side < 0 ? mats.signalLeft : mats.signalRight,
       );
       fBlink.position.set(side * (width * 0.25), hullH * 1.13, halfL * 0.52);
       const rBlink = new THREE.Mesh(
-        createRoundedBoxGeo(0.055, 0.032, 0.04, 0.01, 2, 6),
+        createRoundedBoxGeo(0.055, 0.032, 0.04, 0.012, 2, 6),
         side < 0 ? mats.signalLeft : mats.signalRight,
       );
       rBlink.position.set(side * (width * 0.24), hullH * 0.96, -halfL * 0.88);
@@ -3669,35 +4296,79 @@ export function buildWatercraft(
       animated.headlightBeams.push(beam);
     });
     const sternTl = new THREE.Mesh(
-      createRoundedBoxGeo(0.18, 0.045, 0.04, 0.012, 2, 6),
+      createRoundedBoxGeo(0.18, 0.045, 0.04, 0.014, 2, 8),
       mats.taillight,
     );
     sternTl.position.set(0, hullH * 0.96, -halfL * 0.88);
     group.add(sternTl);
 
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.28, 18), mats.trim);
-    nozzle.rotation.x = Math.PI / 2;
-    nozzle.position.set(0, 0.22, -halfL - 0.08);
+    // High-segment LatheGeometry Venturi jet-pump steering nozzle + impeller ring
+    const nozzlePts = [
+      new THREE.Vector2(0.075, -0.16),
+      new THREE.Vector2(0.105, -0.06),
+      new THREE.Vector2(0.132, 0.08),
+      new THREE.Vector2(0.138, 0.15),
+      new THREE.Vector2(0.09, 0.15),
+    ];
+    const nozzle = new THREE.Mesh(
+      createBoatSmoothLatheGeo(nozzlePts, radSegs, 1, 1, 1, Math.PI / 2),
+      mats.chrome,
+    );
+    nozzle.position.set(0, 0.22, -halfL - 0.06);
+    const nozzleBore = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.072, 0.072, 0.12, cityMode ? 12 : 24),
+      mats.exhaustBore,
+    );
+    nozzleBore.rotation.x = Math.PI / 2;
+    nozzleBore.position.set(0, 0.22, -halfL - 0.16);
     tagPart(nozzle, 'Bocal de Hidrojato Direcional', 0, 0, -0.5);
-    group.add(nozzle);
+    group.add(nozzle, nozzleBore);
   } else if (g.archetype === 'rib_boat') {
-    // Sculpted perimeter inflatable Hypalon tubes wrapping full V-bow
+    // High-segment Hypalon perimeter inflatable tubes + conical LatheGeometry stern cones
     const hw = width * 0.48;
     const tubePts = [
-      new THREE.Vector3(-hw * 0.86, hullH * 0.96, -halfL + 0.15),
+      new THREE.Vector3(-hw * 0.86, hullH * 0.96, -halfL + 0.16),
       new THREE.Vector3(-hw * 0.94, hullH * 0.98, 0),
       new THREE.Vector3(-hw * 0.72, hullH * 1.06, halfL * 0.56),
       new THREE.Vector3(0, hullH * 1.18, halfL * 0.96),
       new THREE.Vector3(hw * 0.72, hullH * 1.06, halfL * 0.56),
       new THREE.Vector3(hw * 0.94, hullH * 0.98, 0),
-      new THREE.Vector3(hw * 0.86, hullH * 0.96, -halfL + 0.15),
+      new THREE.Vector3(hw * 0.86, hullH * 0.96, -halfL + 0.16),
     ];
+    const tubeCurve = new THREE.CatmullRomCurve3(tubePts);
     const tube = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tubePts), cityMode ? 18 : 36, 0.23, 16, false),
+      new THREE.TubeGeometry(tubeCurve, cityMode ? 24 : 56, 0.235, cityMode ? 12 : 24, false),
       mats.body,
     );
     tagPart(tube, 'Flutuadores Infláveis Perimetrais', 0, 0.35, 0);
     group.add(tube);
+
+    // Molded Hypalon rub-strake collar band + tapered conical stern tube end-caps
+    const rubPts = tubePts.map((p) => new THREE.Vector3(p.x * 1.055, p.y, p.z));
+    const rubBand = new THREE.Mesh(
+      new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(rubPts),
+        cityMode ? 22 : 48,
+        0.042,
+        cityMode ? 8 : 14,
+        false,
+      ),
+      mats.rubber,
+    );
+    group.add(rubBand);
+
+    const conePts = [
+      new THREE.Vector2(0.0, -0.34),
+      new THREE.Vector2(0.11, -0.18),
+      new THREE.Vector2(0.21, 0.0),
+      new THREE.Vector2(0.235, 0.08),
+    ];
+    const coneGeo = createBoatSmoothLatheGeo(conePts, cityMode ? 14 : 26, 1, 1, 1, Math.PI / 2);
+    [-1, 1].forEach((side) => {
+      const cone = new THREE.Mesh(coneGeo, mats.secondary);
+      cone.position.set(side * (hw * 0.86), hullH * 0.96, -halfL + 0.12);
+      group.add(cone);
+    });
 
     // Non-skid cockpit deck sole
     const sole = new THREE.Mesh(
@@ -3707,16 +4378,22 @@ export function buildWatercraft(
     sole.position.set(0, floorY, -length * 0.06);
     group.add(sole);
 
-    // Center Jockey Console + Framed Windshield (elevated above bow collar) + Rescue Jockey Seats
+    // Center Jockey Console + Curved Panoramic Windshield + Rescue Jockey Bolster Seats
     addMarineHelmConsole(group, width, floorY + 0.14, length * 0.06, mats, 0, cityMode, animated);
-    addFramedBoatWindshield(group, width * 0.46, floorY + 0.88, length * 0.14, 0.46, mats, cityMode);
+    addFramedBoatWindshield(
+      group,
+      width * 0.46,
+      floorY + 0.88,
+      length * 0.14,
+      0.46,
+      mats,
+      nauticGlass,
+      cityMode,
+    );
 
     [-0.22, 0.22].forEach((sx) => {
-      const seat = new THREE.Mesh(
-        createRoundedBoxGeo(0.32, 0.44, 0.48, 0.06, 3, 10),
-        mats.interior,
-      );
-      seat.position.set(sx, floorY + 0.22, -length * 0.14);
+      const seat = createSculptedMarineSeat(0.32, 0.48, 0.46, mats, cityMode);
+      seat.position.set(sx, floorY + 0.10, -length * 0.14);
       group.add(seat);
     });
 
@@ -3725,7 +4402,7 @@ export function buildWatercraft(
       const bowHatchPivot = new THREE.Group();
       bowHatchPivot.position.set(0, hullH * 1.08, halfL * 0.62);
       const bowHatch = new THREE.Mesh(
-        createRoundedBoxGeo(width * 0.42, 0.06, length * 0.2, 0.03, 2, 8),
+        createRoundedBoxGeo(width * 0.42, 0.06, length * 0.2, 0.03, 3, 10),
         mats.secondary,
       );
       bowHatch.position.set(0, 0.02, -length * 0.1);
@@ -3737,7 +4414,7 @@ export function buildWatercraft(
       const consDoorPivot = new THREE.Group();
       consDoorPivot.position.set(-width * 0.19, floorY + 0.34, length * 0.12);
       const cDoor = new THREE.Mesh(
-        createRoundedBoxGeo(0.04, 0.52, 0.34, 0.015, 2, 6),
+        createRoundedBoxGeo(0.04, 0.52, 0.34, 0.016, 2, 8),
         mats.accent,
       );
       cDoor.position.set(0, 0, -0.17);
@@ -3749,7 +4426,7 @@ export function buildWatercraft(
       const sideGatePivot = new THREE.Group();
       sideGatePivot.position.set(width * 0.41, hullH * 0.98, -length * 0.22);
       const gate = new THREE.Mesh(
-        createRoundedBoxGeo(0.08, 0.28, 0.62, 0.03, 2, 8),
+        createRoundedBoxGeo(0.08, 0.28, 0.62, 0.032, 3, 10),
         mats.accent,
       );
       gate.position.set(0, 0, -0.31);
@@ -3759,7 +4436,7 @@ export function buildWatercraft(
       registerOpenable(animated, sideGatePivot, 'Portão Resgate RIB', { y: 1.35 });
     }
 
-    // Stainless Rescue A-frame arch + rescue strobe lightbar
+    // Stainless Rescue A-frame arch + flush beveled strobe lightbar
     const archPts = [
       new THREE.Vector3(-width * 0.34, hullH * 0.96, -halfL + 0.36),
       new THREE.Vector3(-width * 0.28, hullH + 0.95, -halfL + 0.3),
@@ -3767,7 +4444,13 @@ export function buildWatercraft(
       new THREE.Vector3(width * 0.34, hullH * 0.96, -halfL + 0.36),
     ];
     const arch = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archPts), 18, 0.036, 10, false),
+      new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(archPts),
+        cityMode ? 16 : 32,
+        0.038,
+        cityMode ? 8 : 14,
+        false,
+      ),
       mats.chrome,
     );
     tagPart(arch, 'Arco de Resgate com Sinalizador', 0, 0.65, -0.4);
@@ -3775,114 +4458,253 @@ export function buildWatercraft(
 
     const podW = width * 0.12;
     const strobeL = new THREE.Mesh(
-      createRoundedBoxGeo(podW, 0.09, 0.14, 0.02, 2, 6),
+      createRoundedBoxGeo(podW, 0.09, 0.14, 0.026, 3, 8),
       mats.sirenRed,
     );
     strobeL.position.set(-podW * 1.05, hullH + 1.0, -halfL + 0.3);
     const strobeC = new THREE.Mesh(
-      createRoundedBoxGeo(podW, 0.09, 0.14, 0.02, 2, 6),
+      createRoundedBoxGeo(podW, 0.09, 0.14, 0.026, 3, 8),
       mats.sirenAmber,
     );
     strobeC.position.set(0, hullH + 1.0, -halfL + 0.3);
     const strobeR = new THREE.Mesh(
-      createRoundedBoxGeo(podW, 0.09, 0.14, 0.02, 2, 6),
+      createRoundedBoxGeo(podW, 0.09, 0.14, 0.026, 3, 8),
       mats.sirenBlue,
     );
     strobeR.position.set(podW * 1.05, hullH + 1.0, -halfL + 0.3);
     group.add(strobeL, strobeC, strobeR);
   } else if (g.archetype === 'yacht') {
-    // Teak foredeck + cockpit floor + stern swim platform
-    const foreDeck = new THREE.Mesh(
-      createRoundedBoxGeo(width * 0.64, 0.06, length * 0.28, 0.04, 3, 10),
+    // 1. Sculpted Bow Teak Foredeck (matching curved bow planform) + Quilted Sunpad Lounge
+    const deckShape = new THREE.Shape();
+    const deckPts: [number, number][] = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = 0.66 + (i / 10) * 0.28;
+      const st = evalBoatHullStation(length, width, hullH, hullOpts, t);
+      deckPts.push([st.beamW * 0.72, st.z]);
+    }
+    deckShape.moveTo(-deckPts[0][0], deckPts[0][1]);
+    for (let i = 1; i < deckPts.length; i++) {
+      deckShape.lineTo(-deckPts[i][0], deckPts[i][1]);
+    }
+    deckShape.lineTo(0, halfL * 0.92);
+    for (let i = deckPts.length - 1; i >= 0; i--) {
+      deckShape.lineTo(deckPts[i][0], deckPts[i][1]);
+    }
+    deckShape.closePath();
+
+    const foreDeckGeo = new THREE.ExtrudeGeometry(deckShape, {
+      depth: 0.042,
+      bevelEnabled: true,
+      bevelThickness: 0.016,
+      bevelSize: 0.024,
+      bevelSegments: cityMode ? 2 : 4,
+      curveSegments: 14,
+    });
+    foreDeckGeo.rotateX(Math.PI / 2);
+    const fdPos = foreDeckGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < fdPos.count; i++) {
+      const z = fdPos.getZ(i);
+      const t = THREE.MathUtils.clamp((z + halfL) / length, 0, 1);
+      const st = evalBoatHullStation(length, width, hullH, hullOpts, t);
+      const bowCrown =
+        t >= 0.66
+          ? 0.048 * Math.sin(((t - 0.66) / 0.34) * Math.PI)
+          : 0;
+      fdPos.setY(i, fdPos.getY(i) + st.sheerY + bowCrown + 0.036);
+    }
+    fdPos.needsUpdate = true;
+    foreDeckGeo.computeVertexNormals();
+    const foreDeck = new THREE.Mesh(foreDeckGeo, mats.interior);
+    group.add(foreDeck);
+
+    // Sculpted bow sunpad cushion + rounded bolster headrest aligned to rising bow sheer
+    const sunSt = evalBoatHullStation(length, width, hullH, hullOpts, 0.72);
+    const rollSt = evalBoatHullStation(length, width, hullH, hullOpts, 0.67);
+    const sunpadBow = new THREE.Mesh(
+      createSculptedPanelGeo(width * 0.48, 0.11, length * 0.16, 10, 4, 8, 0.05),
       mats.interior,
     );
-    foreDeck.position.set(0, hullH * 1.04, halfL * 0.44);
-    group.add(foreDeck);
+    sunpadBow.position.set(0, sunSt.sheerY + 0.085, sunSt.z);
+    sunpadBow.rotation.x = -0.045;
+    const sunpadRoll = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.08, width * 0.46, cityMode ? 10 : 20),
+      mats.accent,
+    );
+    sunpadRoll.rotation.z = Math.PI / 2;
+    sunpadRoll.position.set(0, rollSt.sheerY + 0.13, rollSt.z);
+    group.add(sunpadBow, sunpadRoll);
 
     addBowPulpitRail(group, length, width, hullH, hullOpts.bowLift, mats.chrome, cityMode);
 
-    // Recessed hull portholes (3 per side, flush inside curved hull)
+    // 2. Parametric Flush Chrome-Bezeled Hull Portholes (computed directly on hull skin!)
     if (!cityMode) {
       [-1, 1].forEach((side) => {
-        [0.06, 0.22, 0.38].forEach((pz) => {
-          const portGlass = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.16, 0.16, 0.06, 16),
-            mats.glass,
+        [0.44, 0.56, 0.68].forEach((tPort) => {
+          const st0 = evalBoatHullStation(length, width, hullH, hullOpts, tPort - 0.015);
+          const st1 = evalBoatHullStation(length, width, hullH, hullOpts, tPort + 0.015);
+          const st = evalBoatHullStation(length, width, hullH, hullOpts, tPort);
+          const hx = THREE.MathUtils.lerp(st.chineW, st.beamW, 0.72);
+          const hy = THREE.MathUtils.lerp(st.chineY, st.sheerY, 0.66);
+          const dx =
+            THREE.MathUtils.lerp(st1.chineW, st1.beamW, 0.72) -
+            THREE.MathUtils.lerp(st0.chineW, st0.beamW, 0.72);
+          const dz = st1.z - st0.z;
+          const hullYaw = Math.atan2(dx, dz);
+
+          const portGrp = new THREE.Group();
+          const bezel = new THREE.Mesh(
+            new THREE.TorusGeometry(0.14, 0.022, 10, 24),
+            mats.chrome,
           );
-          portGlass.rotation.z = Math.PI / 2;
-          portGlass.scale.set(1, 1, 1.85);
-          portGlass.position.set(side * (width * 0.44), hullH * 0.68, length * pz);
-          portGlass.userData.noShadow = true;
-          group.add(portGlass);
+          bezel.rotation.y = Math.PI / 2;
+          bezel.scale.set(1.0, 0.56, 1.85);
+          const portLens = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.13, 0.13, 0.036, 20),
+            nauticDarkGlass,
+          );
+          portLens.rotation.z = Math.PI / 2;
+          portLens.scale.set(1.0, 1.0, 1.82 * 0.56);
+          portLens.userData.noShadow = true;
+          portGrp.add(bezel, portLens);
+          portGrp.position.set(side * (hx * 0.992), hy, st.z);
+          portGrp.rotation.y = side * hullYaw;
+          portGrp.rotation.z = -side * 0.12;
+          group.add(portGrp);
         });
       });
     }
 
-    // Main Salon Superstructure with Structural Pillars + Flush Recessed Glass + Interior Lounge
+    // 3. Sleek Sculpted Main Salon Superstructure (swept coachroof + curved glass + lounge)
     const salW = width * 0.74;
-    const salH = height * 0.3;
+    const salH = height * 0.30;
     const salL = length * 0.44;
     const salZ = -length * 0.02;
 
     const salFloor = new THREE.Mesh(
-      createRoundedBoxGeo(salW, 0.06, salL, 0.03, 2, 8),
+      createRoundedBoxGeo(salW, 0.06, salL, 0.03, 2, 10),
       mats.interior,
     );
     salFloor.position.set(0, hullH + 0.03, salZ);
     group.add(salFloor);
 
-    // Interior L-Sofa + Table inside Main Salon
-    const sofa = new THREE.Mesh(
-      createRoundedBoxGeo(salW * 0.62, 0.28, salL * 0.56, 0.05, 3, 10),
+    // Sculpted Interior L-Sofa + Polished Oval Pedestal Table + Main Helm
+    const sofaBase = new THREE.Mesh(
+      createRoundedBoxGeo(salW * 0.58, 0.16, salL * 0.52, 0.05, 3, 10),
       mats.interior,
     );
-    sofa.position.set(-salW * 0.1, hullH + 0.18, salZ - salL * 0.08);
-    group.add(sofa);
-    addMarineHelmConsole(group, width, hullH + 0.06, salZ + salL * 0.26, mats, salW * 0.18, cityMode, animated);
-
-    // Salon Side & Aft Pillars + Roof Deck
-    const salRoof = new THREE.Mesh(
-      createRoundedBoxGeo(salW * 1.02, 0.12, salL * 1.06, 0.05, 4, 12),
-      mats.body,
+    sofaBase.position.set(-salW * 0.12, hullH + 0.14, salZ - salL * 0.08);
+    const sofaBack = new THREE.Mesh(
+      createRoundedBoxGeo(0.16, 0.34, salL * 0.50, 0.05, 3, 10),
+      mats.interior,
     );
-    salRoof.position.set(0, hullH + salH + 0.06, salZ - 0.04);
-    tagPart(salRoof, 'Teto do Salão Principal', 0, 0.42, 0);
+    sofaBack.position.set(-salW * 0.34, hullH + 0.28, salZ - salL * 0.08);
+    const tablePed = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.11, 0.28, cityMode ? 12 : 22),
+      mats.chrome,
+    );
+    tablePed.position.set(salW * 0.12, hullH + 0.20, salZ - salL * 0.12);
+    const tableTop = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.32, 0.04, cityMode ? 14 : 26),
+      mats.accent,
+    );
+    tableTop.scale.set(0.85, 1, 1.35);
+    tableTop.position.set(salW * 0.12, hullH + 0.35, salZ - salL * 0.12);
+    group.add(sofaBase, sofaBack, tablePed, tableTop);
+
+    addMarineHelmConsole(group, width, hullH + 0.06, salZ + salL * 0.26, mats, salW * 0.18, cityMode, animated);
+    const yachtHelmChair = createSculptedMarineSeat(0.56, 0.62, 0.48, mats, cityMode);
+    yachtHelmChair.position.set(salW * 0.18, hullH + 0.20, salZ + salL * 0.26 - 0.56);
+    group.add(yachtHelmChair);
+    if (!cityMode) {
+      [-salL * 0.22, -salL * 0.02].forEach((cz) => {
+        const cushion = new THREE.Mesh(
+          createRoundedBoxGeo(0.12, 0.22, 0.22, 0.03, 2, 6),
+          mats.accent,
+        );
+        cushion.position.set(-salW * 0.24, hullH + 0.30, salZ + cz);
+        cushion.rotation.z = -0.18;
+        group.add(cushion);
+      });
+      const salonLight = new THREE.PointLight(0xfff1d6, 0.85, 3.6, 1.6);
+      salonLight.position.set(0, hullH + salH - 0.16, salZ);
+      group.add(salonLight);
+    }
+
+    // Swept aerodynamic coachroof deck with beveled brow overhang & side visor wings
+    const roofShape = new THREE.Shape();
+    roofShape.moveTo(-salL * 0.54, 0.0);
+    roofShape.lineTo(salL * 0.42, 0.0);
+    roofShape.quadraticCurveTo(salL * 0.62, 0.01, salL * 0.66, 0.09);
+    roofShape.quadraticCurveTo(salL * 0.46, 0.15, salL * 0.18, 0.15);
+    roofShape.lineTo(-salL * 0.50, 0.13);
+    roofShape.quadraticCurveTo(-salL * 0.58, 0.07, -salL * 0.54, 0.0);
+    roofShape.closePath();
+
+    const salRoofGeo = createExtrudedProfile(
+      roofShape,
+      salW * 1.04,
+      0.048,
+      0.048,
+      cityMode ? 2 : 5,
+      cityMode ? 10 : 18,
+      2,
+    );
+    const salRoof = new THREE.Mesh(salRoofGeo, mats.body);
+    salRoof.position.set(0, hullH + salH - 0.02, salZ - 0.04);
+    tagPart(salRoof, 'Teto Aerodinâmico do Salão', 0, 0.42, 0);
     group.add(salRoof);
 
-    // Framed Front Salon Windshield (trapezoidal tapered inside front pillars)
-    addFramedBoatWindshield(group, salW * 0.94, hullH + 0.08, salZ + salL * 0.46, salH * 0.95, mats, cityMode);
+    // Curved panoramic front salon windshield
+    addFramedBoatWindshield(
+      group,
+      salW * 0.94,
+      hullH + 0.08,
+      salZ + salL * 0.48,
+      salH * 0.95,
+      mats,
+      nauticGlass,
+      cityMode,
+    );
 
-    // Flush Side Windows & Corner Mullions (recessed cleanly inside salW)
+    // Swept beveled salon side mullions + recessed panoramic glass + lower cabin coaming walls
     [-1, 1].forEach((side) => {
-      [-salL * 0.44, 0, salL * 0.34].forEach((mz) => {
+      const lowerWall = new THREE.Mesh(
+        createRoundedBoxGeo(0.11, salH * 0.26, salL * 0.88, 0.03, 2, 8),
+        mats.body,
+      );
+      lowerWall.position.set(side * (salW * 0.46), hullH + salH * 0.14, salZ - salL * 0.04);
+      group.add(lowerWall);
+
+      [-salL * 0.44, -salL * 0.06, salL * 0.30].forEach((mz) => {
         const post = new THREE.Mesh(
-          createRoundedBoxGeo(0.08, salH, 0.12, 0.02, 2, 6),
+          createRoundedBoxGeo(0.08, salH * 0.86, 0.12, 0.028, 3, 8),
           mats.secondary,
         );
-        post.position.set(side * (salW * 0.47), hullH + salH * 0.5, salZ + mz);
+        post.position.set(side * (salW * 0.47), hullH + salH * 0.56, salZ + mz);
+        post.rotation.x = mz > 0 ? -0.32 : -0.14;
         group.add(post);
       });
       const sidePane = new THREE.Mesh(
-        createRoundedBoxGeo(0.025, salH * 0.72, salL * 0.76, 0.01, 2, 6),
-        mats.glass,
+        createRoundedBoxGeo(0.025, salH * 0.68, salL * 0.78, 0.01, 2, 6),
+        nauticGlass,
       );
-      sidePane.position.set(side * (salW * 0.465), hullH + salH * 0.52, salZ - salL * 0.04);
+      sidePane.position.set(side * (salW * 0.465), hullH + salH * 0.56, salZ - salL * 0.06);
       sidePane.userData.noShadow = true;
       sidePane.renderOrder = 2;
       group.add(sidePane);
     });
 
-    // Articulated Twin Sliding Salon Glass Doors + Transom Boarding Gate + Bow Deck Hatch
+    // Articulated Twin Sliding Salon Glass Doors + Transom Gate + Bow Hatch
     if (!cityMode) {
       [-1, 1].forEach((side) => {
         const sDoor = new THREE.Group();
         const frame = new THREE.Mesh(
-          createRoundedBoxGeo(salW * 0.34, salH * 0.86, 0.04, 0.015, 2, 6),
-          mats.trim,
+          createRoundedBoxGeo(salW * 0.34, salH * 0.84, 0.042, 0.016, 2, 8),
+          mats.chrome,
         );
         const glass = new THREE.Mesh(
-          createRoundedBoxGeo(salW * 0.28, salH * 0.72, 0.046, 0.01, 2, 6),
-          mats.glass,
+          createRoundedBoxGeo(salW * 0.28, salH * 0.70, 0.048, 0.01, 2, 6),
+          nauticGlass,
         );
         glass.userData.noShadow = true;
         glass.renderOrder = 2;
@@ -3899,11 +4721,10 @@ export function buildWatercraft(
         );
       });
 
-      // Transom boarding gate leading to swim platform
       const gatePivot = new THREE.Group();
       gatePivot.position.set(width * 0.32, hullH * 0.94, -halfL + 0.12);
       const gate = new THREE.Mesh(
-        createRoundedBoxGeo(width * 0.26, hullH * 0.48, 0.07, 0.02, 2, 8),
+        createRoundedBoxGeo(width * 0.26, hullH * 0.48, 0.07, 0.024, 3, 8),
         mats.secondary,
       );
       gate.position.set(-width * 0.13, -hullH * 0.12, 0);
@@ -3912,81 +4733,261 @@ export function buildWatercraft(
       group.add(gatePivot);
       registerOpenable(animated, gatePivot, 'Portão de Popa Iate', { y: 1.45 });
 
-      // Bow Cabin Hatch
+      const hatchSt = evalBoatHullStation(length, width, hullH, hullOpts, 0.86);
+      const hatchCrown = 0.048 * Math.sin(((0.86 - 0.66) / 0.34) * Math.PI);
       const hatchPivot = new THREE.Group();
-      hatchPivot.position.set(0, hullH * 1.07, halfL * 0.64);
-      const hatch = new THREE.Mesh(
-        createRoundedBoxGeo(width * 0.28, 0.06, length * 0.12, 0.025, 2, 8),
-        mats.glass,
+      hatchPivot.position.set(0, hatchSt.sheerY + hatchCrown + 0.04, hatchSt.z);
+      hatchPivot.rotation.x = -0.055;
+      const hatchFrame = new THREE.Mesh(
+        createRoundedBoxGeo(width * 0.26, 0.04, length * 0.10, 0.018, 2, 8),
+        mats.chrome,
       );
-      hatch.position.set(0, 0.015, -length * 0.06);
+      hatchFrame.position.set(0, 0.015, -length * 0.05);
+      const hatch = new THREE.Mesh(
+        createRoundedBoxGeo(width * 0.21, 0.048, length * 0.08, 0.014, 2, 8),
+        nauticDarkGlass,
+      );
+      hatch.position.set(0, 0.018, -length * 0.05);
       hatch.userData.noShadow = true;
-      hatchPivot.add(hatch);
+      hatchPivot.add(hatchFrame, hatch);
       tagPart(hatchPivot, 'Escotilha da Cabine de Proa', 0, 0.35, 0.35);
       group.add(hatchPivot);
       registerOpenable(animated, hatchPivot, 'Escotilha de Proa Iate', { x: -0.78 });
     }
 
-    // Flybridge Upper Deck + Radar Arch + Radome
+    // 4. Sculpted Flybridge Upper Deck + Swept Targa Radar Arch + LatheGeometry Satcom Dome
     const flyY = hullH + salH + 0.12;
     const flyLounge = new THREE.Mesh(
-      createRoundedBoxGeo(salW * 0.78, 0.28, salL * 0.54, 0.06, 3, 10),
+      createSculptedPanelGeo(salW * 0.78, 0.26, salL * 0.54, 8, 4, 8, 0.065),
       mats.interior,
     );
-    flyLounge.position.set(0, flyY + 0.14, salZ - 0.18);
+    flyLounge.position.set(0, flyY + 0.12, salZ - 0.18);
     group.add(flyLounge);
-    addMarineHelmConsole(group, salW * 0.72, flyY, salZ + salL * 0.2, mats, 0, cityMode, animated);
-    addFramedBoatWindshield(group, salW * 0.74, flyY + 0.16, salZ + salL * 0.36, 0.34, mats, cityMode);
 
-    const archPts = [
-      new THREE.Vector3(-salW * 0.44, flyY, salZ - salL * 0.22),
-      new THREE.Vector3(-salW * 0.36, flyY + height * 0.28, salZ - salL * 0.32),
-      new THREE.Vector3(salW * 0.36, flyY + height * 0.28, salZ - salL * 0.32),
-      new THREE.Vector3(salW * 0.44, flyY, salZ - salL * 0.22),
-    ];
-    const targa = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archPts), 22, 0.09, 12, false),
+    const flyCaptain = createSculptedMarineSeat(0.54, 0.56, 0.52, mats, cityMode);
+    flyCaptain.position.set(0, flyY + 0.10, salZ + salL * 0.04);
+    group.add(flyCaptain);
+
+    addMarineHelmConsole(group, salW * 0.72, flyY, salZ + salL * 0.22, mats, 0, cityMode, animated);
+    addFramedBoatWindshield(
+      group,
+      salW * 0.76,
+      flyY + 0.16,
+      salZ + salL * 0.42,
+      0.32,
+      mats,
+      nauticGlass,
+      cityMode,
+    );
+
+    // Swept sculpted airfoil Targa Radar Arch (ExtrudeGeometry pylons + flush curved airfoil bridge wing)
+    const archGrp = new THREE.Group();
+    const archH = height * 0.30;
+    const archPylonZ = salZ - salL * 0.22;
+    const archTopZ = archPylonZ - 0.39;
+    const archTopY = flyY + archH * Math.cos(0.18) - 0.015;
+    const archTopHalfW = salW * 0.41 - archH * Math.sin(0.18);
+    [-1, 1].forEach((side) => {
+      const pylonShape = new THREE.Shape();
+      pylonShape.moveTo(-0.34, 0);
+      pylonShape.lineTo(0.24, 0);
+      pylonShape.quadraticCurveTo(0.06, archH * 0.55, -0.22, archH);
+      pylonShape.lineTo(-0.56, archH);
+      pylonShape.quadraticCurveTo(-0.46, archH * 0.45, -0.34, 0);
+      pylonShape.closePath();
+      const pylonGeo = createExtrudedProfile(
+        pylonShape,
+        0.13,
+        0.032,
+        0.032,
+        cityMode ? 2 : 5,
+        12,
+        2,
+      );
+      const pylon = new THREE.Mesh(pylonGeo, mats.body);
+      pylon.position.set(side * (salW * 0.41), flyY, archPylonZ);
+      pylon.rotation.z = side * 0.18;
+      archGrp.add(pylon);
+    });
+    const archBridge = new THREE.Mesh(
+      createSculptedPanelGeo(
+        archTopHalfW * 2 + 0.18,
+        0.12,
+        0.42,
+        10,
+        4,
+        6,
+        0.055,
+        (pos, idx, hx) => {
+          const x = pos.getX(idx);
+          const nx = x / Math.max(0.1, hx);
+          pos.setY(idx, pos.getY(idx) + (1 - nx * nx) * 0.09);
+        },
+      ),
       mats.body,
     );
-    tagPart(targa, 'Arco Targa e Domo de Radar', 0, 0.75, -0.15);
-    group.add(targa);
+    archBridge.position.set(0, archTopY + 0.02, archTopZ);
+    archGrp.add(archBridge);
+    tagPart(archGrp, 'Arco Targa Aerodinâmico e Radar', 0, 0.75, -0.15);
+    group.add(archGrp);
 
-    const radarDome = new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 14), mats.liveryStripe);
-    radarDome.scale.set(1.25, 0.62, 1.25);
-    radarDome.position.set(0, flyY + height * 0.34, salZ - salL * 0.32);
-    group.add(radarDome);
+    // High-segment LatheGeometry Satcom / Marine Radar Dome + Mast + VHF Antennas
+    const domePts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.26, 0.01),
+      new THREE.Vector2(0.32, 0.08),
+      new THREE.Vector2(0.30, 0.20),
+      new THREE.Vector2(0.18, 0.29),
+      new THREE.Vector2(0.0, 0.32),
+    ];
+    const radarDome = new THREE.Mesh(
+      createBoatSmoothLatheGeo(domePts, radSegs, 1.08, 1.0, 1.08),
+      mats.body,
+    );
+    radarDome.position.set(0, archTopY + 0.13, archTopZ);
+    const domeBand = new THREE.Mesh(
+      new THREE.TorusGeometry(0.315, 0.02, 10, radSegs),
+      mats.liveryStripe,
+    );
+    domeBand.rotation.x = Math.PI / 2;
+    domeBand.scale.set(1.08, 1.08, 1);
+    domeBand.position.set(0, archTopY + 0.23, archTopZ);
+    group.add(radarDome, domeBand);
+
+    [-1, 1].forEach((side) => {
+      const whip = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.008, 0.016, height * 0.24, cityMode ? 6 : 12),
+        mats.chrome,
+      );
+      whip.position.set(side * (archTopHalfW * 0.78), archTopY + 0.06 + height * 0.12, archTopZ - 0.08);
+      whip.rotation.x = -0.18;
+      group.add(whip);
+    });
+
+    // Submerged Twin Yacht IPS/Shaft Bronze-Chrome Propellers & Rudders (cleanly under stern hull)
+    [-width * 0.20, width * 0.20].forEach((px) => {
+      const podPts = [
+        new THREE.Vector2(0.0, -0.28),
+        new THREE.Vector2(0.075, -0.12),
+        new THREE.Vector2(0.085, 0.08),
+        new THREE.Vector2(0.0, 0.22),
+      ];
+      const podGrp = new THREE.Group();
+      const torpedo = new THREE.Mesh(
+        createBoatSmoothLatheGeo(podPts, cityMode ? 12 : 24, 1, 1, 1, Math.PI / 2),
+        mats.trim,
+      );
+      const strut = new THREE.Mesh(
+        createRoundedBoxGeo(0.05, 0.24, 0.18, 0.018, 2, 8),
+        mats.trim,
+      );
+      strut.position.set(0, 0.14, 0.02);
+      podGrp.add(torpedo, strut);
+
+      const propGroup = new THREE.Group();
+      const hubPts = [
+        new THREE.Vector2(0.0, -0.07),
+        new THREE.Vector2(0.042, 0.0),
+        new THREE.Vector2(0.055, 0.04),
+      ];
+      const hub = new THREE.Mesh(
+        createBoatSmoothLatheGeo(hubPts, cityMode ? 10 : 20, 1, 1, 1, Math.PI / 2),
+        mats.chrome,
+      );
+      propGroup.add(hub);
+      const bladeGeo = createBoatPropellerBladeGeo(0.18, 0.095, cityMode);
+      for (let b = 0; b < 4; b++) {
+        const blade = new THREE.Mesh(bladeGeo, mats.chrome);
+        blade.rotation.z = (b / 4) * Math.PI * 2;
+        propGroup.add(blade);
+      }
+      propGroup.position.set(0, 0, -0.26);
+      podGrp.add(propGroup);
+      animated.propellers.push(propGroup);
+
+      podGrp.position.set(px, 0.08, -halfL + 0.56);
+      tagPart(podGrp, 'Propulsão Naval IPS Biturbina', px * 0.5, -0.1, -0.4);
+      group.add(podGrp);
+    });
   } else if (g.archetype === 'tugboat') {
-    // Heavy perimeter rubber D-fenders hugging curved hull sheer
+    // Heavy continuous TubeGeometry perimeter rubber D-fender + cylindrical bow push-bumper + side tire fenders
+    const fenderPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 20; i++) {
+      const u = -1 + (2 * i) / 20;
+      const t = 1 - Math.abs(u);
+      const st = evalBoatHullStation(length, width, hullH, hullOpts, t);
+      fenderPts.push(
+        new THREE.Vector3(Math.sign(u) * (st.beamW * 1.02), st.sheerY * 0.86, st.z),
+      );
+    }
+    const perimFender = new THREE.Mesh(
+      new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(fenderPts),
+        cityMode ? 22 : 44,
+        0.11,
+        cityMode ? 8 : 16,
+        false,
+      ),
+      mats.rubber,
+    );
+    group.add(perimFender);
+
     [-1, 1].forEach((side) => {
       for (let i = -2; i <= 2; i++) {
-        const fender = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.09, 10, 18), mats.rubber);
+        const fender = new THREE.Mesh(
+          new THREE.TorusGeometry(0.24, 0.09, cityMode ? 10 : 16, cityMode ? 16 : 28),
+          mats.rubber,
+        );
         fender.rotation.y = Math.PI / 2;
-        fender.position.set(side * (width * 0.48), hullH * 0.74, i * (length * 0.16));
-        tagPart(fender, 'Defensa Lateral de Borracha', side * 0.4, 0, 0);
+        fender.position.set(side * (width * 0.48), hullH * 0.70, i * (length * 0.16));
+        tagPart(fender, 'Defensa Lateral de Pneu Naval', side * 0.4, 0, 0);
         group.add(fender);
       }
     });
+    const bowFenderPts = [
+      new THREE.Vector2(0.0, -hullH * 0.36),
+      new THREE.Vector2(0.24, -hullH * 0.28),
+      new THREE.Vector2(0.26, hullH * 0.28),
+      new THREE.Vector2(0.0, hullH * 0.36),
+    ];
     const bowFender = new THREE.Mesh(
-      createRoundedBoxGeo(width * 0.26, hullH * 0.65, 0.32, 0.08, 3, 10),
+      createBoatSmoothLatheGeo(bowFenderPts, cityMode ? 14 : 26, 1.35, 1, 1.15),
       mats.rubber,
     );
-    bowFender.position.set(0, hullH * 0.65, halfL - 0.06);
+    bowFender.position.set(0, hullH * 0.72, halfL + 0.04);
     group.add(bowFender);
 
-    // Towing H-Bitt + Mooring Winch + Articulated Engine Room Aft Hatch
-    const hBitt = new THREE.Mesh(
-      createRoundedBoxGeo(0.55, 0.56, 0.22, 0.04, 2, 8),
+    // Cylindrical Steel Towing H-Bitt Bollard
+    const hBittGrp = new THREE.Group();
+    [-0.20, 0.20].forEach((bx) => {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.075, 0.09, 0.56, cityMode ? 10 : 18),
+        mats.accent,
+      );
+      post.position.set(bx, 0.28, 0);
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.105, 0.095, 0.05, cityMode ? 10 : 18),
+        mats.accent,
+      );
+      cap.position.set(bx, 0.57, 0);
+      hBittGrp.add(post, cap);
+    });
+    const bittCross = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 0.62, cityMode ? 10 : 18),
       mats.accent,
     );
-    hBitt.position.set(0, hullH * 0.96, -halfL * 0.48);
-    tagPart(hBitt, 'Cabeço de Reboque H-Bitt', 0, 0.25, -0.4);
-    group.add(hBitt);
+    bittCross.rotation.z = Math.PI / 2;
+    bittCross.position.set(0, 0.38, 0);
+    hBittGrp.add(bittCross);
+    hBittGrp.position.set(0, hullH * 0.74, -halfL * 0.48);
+    tagPart(hBittGrp, 'Cabeço de Reboque H-Bitt', 0, 0.25, -0.4);
+    group.add(hBittGrp);
 
     if (!cityMode) {
       const aftHatchPivot = new THREE.Group();
       aftHatchPivot.position.set(0, hullH * 0.82, -halfL * 0.68);
       const hatch = new THREE.Mesh(
-        createRoundedBoxGeo(width * 0.36, 0.1, length * 0.14, 0.03, 2, 8),
+        createRoundedBoxGeo(width * 0.36, 0.1, length * 0.14, 0.035, 3, 10),
         mats.secondary,
       );
       hatch.position.set(0, 0.04, -length * 0.06);
@@ -3996,29 +4997,57 @@ export function buildWatercraft(
       registerOpenable(animated, aftHatchPivot, 'Escotilha Máquinas Rebocador', { x: 0.85 });
     }
 
-    // Two-tier Command Wheelhouse with Structural Corner Posts & Flush Bridge Windows
-    const cabW = width * 0.6;
+    // Two-tier Rounded-Corner Steel Wheelhouse with Sloped Panoramic Bridge Windows
+    const cabW = width * 0.60;
     const cabL = length * 0.34;
-    const cabH = height * 0.4;
+    const cabH = height * 0.40;
     const cabZ = length * 0.08;
     const cabY = hullH + 0.02;
 
     const cabBase = new THREE.Mesh(
-      createRoundedBoxGeo(cabW, cabH * 0.48, cabL, 0.06, 3, 10),
+      createSculptedPanelGeo(cabW, cabH * 0.48, cabL, 10, 6, 8, 0.08),
       mats.secondary,
     );
     cabBase.position.set(0, cabY + cabH * 0.24, cabZ);
     tagPart(cabBase, 'Casario Inferior de Comando', 0, 0.35, 0);
     group.add(cabBase);
 
-    // Upper bridge interior + helm wheel
-    addMarineHelmConsole(group, cabW * 0.72, cabY + cabH * 0.42, cabZ + cabL * 0.14, mats, 0, cityMode, animated);
+    addMarineHelmConsole(
+      group,
+      cabW * 0.72,
+      cabY + cabH * 0.42,
+      cabZ + cabL * 0.14,
+      mats,
+      0,
+      cityMode,
+      animated,
+    );
+    const tugCaptainChair = createSculptedMarineSeat(0.48, 0.62, 0.46, mats, cityMode);
+    tugCaptainChair.position.set(0, cabY + cabH * 0.54, cabZ + cabL * 0.14 - 0.54);
+    group.add(tugCaptainChair);
+    if (!cityMode) {
+      // Overhead Wheelhouse Radar/VHF Bridge Console + Port Chart Table
+      const bridgeOverhead = new THREE.Mesh(
+        createRoundedBoxGeo(cabW * 0.56, 0.14, 0.22, 0.03, 2, 6),
+        mats.trim,
+      );
+      bridgeOverhead.position.set(0, cabY + cabH * 0.90, cabZ + cabL * 0.22);
+      const overheadRadar = createCockpitScreenMesh(cabW * 0.38, 0.095, mats.dashMarine, -0.24);
+      overheadRadar.position.set(0, cabY + cabH * 0.88, cabZ + cabL * 0.105);
+      const chartTable = new THREE.Mesh(
+        createRoundedBoxGeo(cabW * 0.26, 0.05, 0.44, 0.015, 2, 6),
+        mats.secondary,
+      );
+      chartTable.position.set(-cabW * 0.30, cabY + cabH * 0.56, cabZ - cabL * 0.08);
+      const bridgeLight = new THREE.PointLight(0xffedd5, 0.75, 2.8, 1.8);
+      bridgeLight.position.set(0, cabY + cabH * 0.84, cabZ);
+      group.add(bridgeOverhead, overheadRadar, chartTable, bridgeLight);
+    }
 
-    // Bridge corner posts + flush window bands (inside cabW/cabL!)
     [-1, 1].forEach((sx) => {
       [-1, 1].forEach((sz) => {
         const corner = new THREE.Mesh(
-          createRoundedBoxGeo(0.09, cabH * 0.48, 0.09, 0.02, 2, 6),
+          createRoundedBoxGeo(0.09, cabH * 0.48, 0.09, 0.028, 3, 8),
           mats.secondary,
         );
         corner.position.set(sx * (cabW * 0.46), cabY + cabH * 0.72, cabZ + sz * (cabL * 0.45));
@@ -4026,7 +5055,7 @@ export function buildWatercraft(
       });
       const sideBridgeWin = new THREE.Mesh(
         createRoundedBoxGeo(0.025, cabH * 0.38, cabL * 0.78, 0.01, 2, 6),
-        mats.glass,
+        nauticGlass,
       );
       sideBridgeWin.position.set(sx * (cabW * 0.455), cabY + cabH * 0.72, cabZ);
       sideBridgeWin.userData.noShadow = true;
@@ -4034,36 +5063,62 @@ export function buildWatercraft(
       group.add(sideBridgeWin);
     });
     const frontBridgeWin = new THREE.Mesh(
-      createTrapezoidGlassGeo(cabW * 0.88, cabW * 0.86, cabH * 0.54, 0.045),
-      mats.glass,
+      createBoatCurvedWindshieldGeo(
+        cabW * 0.88,
+        cabW * 0.86,
+        cabH * 0.54,
+        0.10,
+        0.10,
+        0.02,
+        cityMode ? 12 : 24,
+        6,
+      ),
+      nauticGlass,
     );
-    frontBridgeWin.position.set(0, cabY + cabH * 0.72, cabZ + cabL * 0.44);
+    frontBridgeWin.position.set(0, cabY + cabH * 0.72, cabZ + cabL * 0.38);
     frontBridgeWin.rotation.x = -0.14;
     frontBridgeWin.userData.noShadow = true;
     frontBridgeWin.renderOrder = 2;
     group.add(frontBridgeWin);
 
     const cabRoof = new THREE.Mesh(
-      createRoundedBoxGeo(cabW * 1.06, 0.1, cabL * 1.08, 0.04, 3, 10),
+      createSculptedPanelGeo(cabW * 1.08, 0.12, cabL * 1.12, 10, 4, 10, 0.05),
       mats.body,
     );
     cabRoof.position.set(0, cabY + cabH * 0.98, cabZ);
     tagPart(cabRoof, 'Passadiço e Teto da Ponte', 0, 0.55, 0);
     group.add(cabRoof);
 
-    // Articulated Port & Starboard Wheelhouse Wing Doors
+    // Flush-mounted Amber Navigation Strobe Bar on wheelhouse roof
+    if (g.attachments.includes('lightbar_amber')) {
+      const lb = new THREE.Group();
+      const frame = new THREE.Mesh(
+        createRoundedBoxGeo(cabW * 0.52, 0.055, 0.20, 0.022, 3, 8),
+        mats.trim,
+      );
+      const pod = new THREE.Mesh(
+        createRoundedBoxGeo(cabW * 0.44, 0.08, 0.17, 0.028, 3, 8),
+        mats.sirenAmber,
+      );
+      pod.position.y = 0.028;
+      lb.add(frame, pod);
+      lb.position.set(0, cabY + cabH * 1.06, cabZ + cabL * 0.26);
+      tagPart(lb, 'Barra Sinalizadora Âmbar Naval', 0, 0.6, 0.1);
+      group.add(lb);
+    }
+
     if (!cityMode) {
       [-1, 1].forEach((side) => {
         const doorPivot = new THREE.Group();
         doorPivot.position.set(side * (cabW * 0.485), cabY + cabH * 0.42, cabZ + 0.25);
         const doorLeaf = new THREE.Mesh(
-          createRoundedBoxGeo(0.05, cabH * 0.7, 0.68, 0.02, 2, 6),
+          createRoundedBoxGeo(0.05, cabH * 0.7, 0.68, 0.022, 2, 8),
           mats.accent,
         );
         doorLeaf.position.set(0, 0, -0.34);
         const doorGlass = new THREE.Mesh(
           createRoundedBoxGeo(0.056, cabH * 0.28, 0.44, 0.015, 2, 6),
-          mats.glass,
+          nauticGlass,
         );
         doorGlass.position.set(0, cabH * 0.14, -0.34);
         doorGlass.userData.noShadow = true;
@@ -4074,32 +5129,53 @@ export function buildWatercraft(
       });
     }
 
-    // Twin funnels + radar mast + orange life rings
+    // High-segment LatheGeometry tapered twin funnels + exhaust bore + life rings + naval radar mast
+    const funnelPts = [
+      new THREE.Vector2(0.22, 0.0),
+      new THREE.Vector2(0.19, height * 0.18),
+      new THREE.Vector2(0.16, height * 0.32),
+      new THREE.Vector2(0.13, height * 0.35),
+    ];
+    const funnelGeo = createBoatSmoothLatheGeo(funnelPts, cityMode ? 14 : 28);
     [-1, 1].forEach((side) => {
-      const funnel = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.16, 0.2, height * 0.34, 14),
-        mats.trim,
+      const funnel = new THREE.Mesh(funnelGeo, mats.trim);
+      funnel.position.set(side * (cabW * 0.32), cabY + cabH * 0.44, cabZ - cabL * 0.40);
+      const collar = new THREE.Mesh(
+        new THREE.TorusGeometry(0.165, 0.025, 10, cityMode ? 14 : 26),
+        mats.accent,
       );
-      funnel.position.set(side * (cabW * 0.32), cabY + cabH * 0.58, cabZ - cabL * 0.40);
-      group.add(funnel);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.05, 8, 16), mats.accent);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(side * (cabW * 0.32), cabY + cabH * 0.44 + height * 0.28, cabZ - cabL * 0.40);
+      group.add(funnel, collar);
+
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.18, 0.052, cityMode ? 8 : 14, cityMode ? 16 : 28),
+        mats.accent,
+      );
       ring.rotation.y = Math.PI / 2;
       ring.position.set(side * (cabW * 0.51), cabY + cabH * 0.34, cabZ - cabL * 0.24);
       group.add(ring);
     });
 
-    const mast = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.08, height * 0.3, 12),
+    const mastGrp = new THREE.Group();
+    const mastShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.045, 0.082, height * 0.32, cityMode ? 10 : 20),
       mats.chrome,
     );
-    mast.position.set(0, cabY + cabH + height * 0.15, cabZ);
-    tagPart(mast, 'Mastro e Radar Naval', 0, 0.75, 0);
-    group.add(mast);
+    mastShaft.position.y = height * 0.16;
+    const radarBar = new THREE.Mesh(
+      createRoundedBoxGeo(0.86, 0.075, 0.14, 0.028, 3, 10),
+      mats.body,
+    );
+    radarBar.position.set(0, height * 0.26, 0.04);
+    mastGrp.add(mastShaft, radarBar);
+    mastGrp.position.set(0, cabY + cabH + 0.04, cabZ - cabL * 0.08);
+    tagPart(mastGrp, 'Mastro e Radar Naval', 0, 0.75, 0);
+    group.add(mastGrp);
   } else {
-    // SPEEDBOATS (Ipanema & Lancha Offshore Cigarra V12):
-    // 1. Hollowed Teak / Non-Skid Cockpit Floor + Bow Pulpit Rail + Bow Navigation Lights
+    // SPEEDBOATS (VHC-44 Ipanema & VHC-85 Lancha Offshore Cigarra V12):
     const sole = new THREE.Mesh(
-      createRoundedBoxGeo(width * 0.66, 0.04, length * 0.56, 0.03, 2, 8),
+      createRoundedBoxGeo(width * 0.66, 0.04, length * 0.56, 0.03, 2, 10),
       mats.interior,
     );
     sole.position.set(0, floorY, -length * 0.08);
@@ -4109,23 +5185,59 @@ export function buildWatercraft(
 
     [-1, 1].forEach((side) => {
       const navL = new THREE.Mesh(
-        createRoundedBoxGeo(0.08, 0.05, 0.14, 0.015, 2, 6),
+        createRoundedBoxGeo(0.08, 0.05, 0.14, 0.02, 2, 8),
         side < 0 ? mats.sirenRed : mats.sirenBlue,
       );
-      navL.position.set(side * (width * 0.22), hullH * (1 + hullOpts.bowLift * 0.6) + 0.04, halfL * 0.55);
+      navL.position.set(
+        side * (width * 0.22),
+        hullH * (1 + hullOpts.bowLift * 0.6) + 0.04,
+        halfL * 0.55,
+      );
       group.add(navL);
     });
 
-    // 2. Wrap-Around Framed 3-Piece Windshield + Optional T-Top Hardtop Canopy on Offshore Models
     const isOffshore = length >= 7.2;
     const wsBaseZ = isOffshore ? length * 0.12 : length * 0.18;
-    addFramedBoatWindshield(group, width * 0.84, hullH * 1.02, wsBaseZ, 0.42, mats, cityMode);
+
+    // Sculpted bow aerodynamic deck fairing on Offshore Cigarra V12
+    if (isOffshore) {
+      [-1, 1].forEach((side) => {
+        const stripePts = [
+          new THREE.Vector3(side * width * 0.11, hullH * 1.18, halfL * 0.22),
+          new THREE.Vector3(side * width * 0.08, hullH * 1.24, halfL * 0.54),
+          new THREE.Vector3(side * width * 0.03, hullH * 1.25, halfL * 0.86),
+        ];
+        const bowStripe = new THREE.Mesh(
+          new THREE.TubeGeometry(
+            new THREE.CatmullRomCurve3(stripePts),
+            cityMode ? 12 : 24,
+            0.038,
+            cityMode ? 6 : 10,
+            false,
+          ),
+          mats.liveryStripe,
+        );
+        group.add(bowStripe);
+      });
+    }
+
+    // Wrap-Around Curved Panoramic Marine Windshield
+    addFramedBoatWindshield(
+      group,
+      width * 0.84,
+      hullH * 1.02,
+      wsBaseZ,
+      0.42,
+      mats,
+      nauticGlass,
+      cityMode,
+    );
 
     if (isOffshore || g.attachments.includes('ski_wake_tower')) {
       const topH = hullH + 0.92;
       const topZ = wsBaseZ - 0.55;
       const hardtop = new THREE.Mesh(
-        createRoundedBoxGeo(width * 0.72, 0.08, length * 0.28, 0.04, 3, 12),
+        createSculptedPanelGeo(width * 0.72, 0.085, length * 0.28, 10, 4, 8, 0.04),
         mats.secondary,
       );
       hardtop.position.set(0, topH, topZ);
@@ -4140,7 +5252,7 @@ export function buildWatercraft(
             0.024,
             0.026,
             mats.chrome,
-            10,
+            cityMode ? 8 : 14,
           ),
         );
         group.add(
@@ -4150,52 +5262,42 @@ export function buildWatercraft(
             0.024,
             0.026,
             mats.chrome,
-            10,
+            cityMode ? 8 : 14,
           ),
         );
       });
     }
 
-    // 3. Detailed Helm Console + Twin Bolster Captain Seats + Aft Bench Sofa
-    addMarineHelmConsole(group, width, floorY, wsBaseZ - 0.22, mats, width * 0.16, cityMode, animated);
+    addMarineHelmConsole(
+      group,
+      width,
+      floorY,
+      wsBaseZ - 0.22,
+      mats,
+      width * 0.16,
+      cityMode,
+      animated,
+    );
     [-1, 1].forEach((side) => {
-      const seatGrp = new THREE.Group();
-      const base = new THREE.Mesh(
-        createRoundedBoxGeo(0.46, 0.14, 0.46, 0.04, 3, 10),
-        mats.interior,
-      );
-      const back = new THREE.Mesh(
-        createRoundedBoxGeo(0.44, 0.5, 0.14, 0.04, 3, 10),
-        mats.interior,
-      );
-      back.position.set(0, 0.28, -0.18);
-      back.rotation.x = -0.15;
-      const accentPiping = new THREE.Mesh(
-        createRoundedBoxGeo(0.46, 0.05, 0.05, 0.015, 2, 6),
-        mats.accent,
-      );
-      accentPiping.position.set(0, 0.42, -0.14);
-      seatGrp.add(base, back, accentPiping);
-      seatGrp.position.set(side * (width * 0.2), floorY + 0.14, wsBaseZ - 0.72);
+      const seatGrp = createSculptedMarineSeat(0.46, 0.58, 0.48, mats, cityMode);
+      seatGrp.position.set(side * (width * 0.2), floorY + 0.12, wsBaseZ - 0.72);
       tagPart(seatGrp, 'Bancos Esportivos Náuticos', side * 0.25, 0.3, -0.1);
       group.add(seatGrp);
     });
 
     const aftBench = new THREE.Mesh(
-      createRoundedBoxGeo(width * 0.72, 0.28, 0.48, 0.05, 3, 10),
+      createSculptedPanelGeo(width * 0.72, 0.28, 0.48, 10, 4, 6, 0.055),
       mats.interior,
     );
     aftBench.position.set(0, floorY + 0.16, -halfL + length * 0.26);
     group.add(aftBench);
 
-    // 4. Articulated Doors & Hatches on ALL Speedboats:
-    // (a) Hinged Bow Cuddy Hatch, (b) Cabin Companionway Door, (c) Transom Walk-Through Gate, (d) Aft Sundeck Engine Hatch
     if (!cityMode) {
       const bowHatchPivot = new THREE.Group();
       bowHatchPivot.position.set(0, hullH * 1.12, halfL * 0.62);
       const bowHatch = new THREE.Mesh(
-        createRoundedBoxGeo(width * 0.36, 0.055, length * 0.14, 0.025, 2, 8),
-        mats.glass,
+        createRoundedBoxGeo(width * 0.36, 0.055, length * 0.14, 0.024, 3, 10),
+        nauticDarkGlass,
       );
       bowHatch.position.set(0, 0.015, -length * 0.07);
       bowHatch.userData.noShadow = true;
@@ -4204,7 +5306,6 @@ export function buildWatercraft(
       group.add(bowHatchPivot);
       registerOpenable(animated, bowHatchPivot, 'Escotilha de Proa', { x: -0.82 });
 
-      // Cabin companionway door beside helm
       const cabDoorPivot = new THREE.Group();
       cabDoorPivot.position.set(-width * 0.28, floorY + 0.36, wsBaseZ - 0.18);
       const cabDoorLeaf = new THREE.Mesh(
@@ -4217,11 +5318,10 @@ export function buildWatercraft(
       group.add(cabDoorPivot);
       registerOpenable(animated, cabDoorPivot, 'Porta da Cabine', { y: -1.35 });
 
-      // Transom boarding gate onto swim platform
       const gatePivot = new THREE.Group();
       gatePivot.position.set(width * 0.32, hullH * 0.92, -halfL + 0.16);
       const gate = new THREE.Mesh(
-        createRoundedBoxGeo(width * 0.26, hullH * 0.44, 0.06, 0.02, 2, 8),
+        createRoundedBoxGeo(width * 0.26, hullH * 0.44, 0.06, 0.022, 3, 8),
         mats.secondary,
       );
       gate.position.set(-width * 0.13, -hullH * 0.12, 0);
@@ -4230,7 +5330,6 @@ export function buildWatercraft(
       group.add(gatePivot);
       registerOpenable(animated, gatePivot, 'Portão de Popa', { y: 1.42 });
 
-      // Engine bay / bilge bay under articulated sunpad hatch
       const bay = createEngineBayAssembly(width * 0.48, length * 0.18, mats, false);
       bay.position.set(0, floorY + 0.18, -halfL + length * 0.14);
       group.add(bay);
@@ -4238,11 +5337,25 @@ export function buildWatercraft(
       const sunpadPivot = new THREE.Group();
       sunpadPivot.position.set(0, hullH * 0.96, -halfL + length * 0.22);
       const sunpad = new THREE.Mesh(
-        createRoundedBoxGeo(width * 0.56, 0.1, length * 0.16, 0.04, 3, 10),
+        createSculptedPanelGeo(width * 0.56, 0.11, length * 0.17, 10, 4, 8, 0.048),
         mats.accent,
       );
       sunpad.position.set(0, 0.04, -length * 0.08);
       sunpadPivot.add(sunpad);
+      if (isOffshore) {
+        const cowlPts = [
+          new THREE.Vector2(0.0, -0.32),
+          new THREE.Vector2(0.11, -0.14),
+          new THREE.Vector2(0.12, 0.14),
+          new THREE.Vector2(0.0, 0.30),
+        ];
+        const humpGeo = createBoatSmoothLatheGeo(cowlPts, 18, 1.0, 0.72, 1.0, Math.PI / 2);
+        [-width * 0.15, width * 0.15].forEach((hx) => {
+          const hump = new THREE.Mesh(humpGeo, mats.secondary);
+          hump.position.set(hx, 0.11, -length * 0.08);
+          sunpadPivot.add(hump);
+        });
+      }
       tagPart(sunpadPivot, 'Capô Solário do Motor Náutico', 0, 0.38, -0.35);
       group.add(sunpadPivot);
       registerOpenable(animated, sunpadPivot, 'Capô Solário Motor', { x: 0.78 });
@@ -4256,10 +5369,16 @@ export function buildWatercraft(
     }
   }
 
-  // 3. Stern Swim Platform & Folding Boarding Ladder (non-jetski boats)
+  // 3. Sculpted Stern Swim Platform & Stainless Tubular Boarding Ladder (non-jetski boats)
   if (g.archetype !== 'jetski') {
+    const platW = g.archetype === 'yacht' || g.archetype === 'tugboat' ? width * 0.76 : width * 0.72;
     const plat = new THREE.Mesh(
-      createRoundedBoxGeo(width * 0.72, 0.07, 0.42, 0.025, 2, 8),
+      createSculptedPanelGeo(platW, 0.075, 0.44, 12, 3, 6, 0.032, (pos, idx, hx) => {
+        const nx = Math.abs(pos.getX(idx)) / Math.max(0.1, hx);
+        if (pos.getZ(idx) < 0) {
+          pos.setZ(idx, pos.getZ(idx) + Math.pow(nx, 2.0) * 0.09);
+        }
+      }),
       mats.trim,
     );
     plat.position.set(0, hullH * 0.48, -halfL - 0.16);
@@ -4268,20 +5387,32 @@ export function buildWatercraft(
 
     if (!cityMode) {
       [-0.14, 0.14].forEach((lx) => {
-        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.44, 8), mats.chrome);
+        const rail = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.016, 0.016, 0.46, 14),
+          mats.chrome,
+        );
         rail.position.set(width * 0.24 + lx, hullH * 0.32, -halfL - 0.36);
         rail.rotation.x = 0.28;
         group.add(rail);
       });
+      [-0.18, -0.34].forEach((ry) => {
+        const rung = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.012, 0.012, 0.28, 12),
+          mats.chrome,
+        );
+        rung.rotation.z = Math.PI / 2;
+        rung.position.set(width * 0.24, hullH * 0.48 + ry, -halfL - 0.36 - ry * 0.26);
+        group.add(rung);
+      });
     }
   }
 
-  if (g.attachments.includes('ski_wake_tower')) {
+  if (g.attachments.includes('ski_wake_tower') && g.archetype !== 'jetski') {
     const towerGrp = new THREE.Group();
     const archR = width * 0.36;
     const archY = hullH + 0.44;
     const arch = new THREE.Mesh(
-      new THREE.TorusGeometry(archR, 0.032, 10, 22, Math.PI),
+      new THREE.TorusGeometry(archR, 0.034, cityMode ? 8 : 14, cityMode ? 18 : 34, Math.PI),
       mats.chrome,
     );
     arch.position.set(0, archY, -0.1);
@@ -4295,7 +5426,7 @@ export function buildWatercraft(
           0.024,
           0.028,
           mats.chrome,
-          10,
+          cityMode ? 8 : 14,
         ),
         makeStrutBetween(
           topPt,
@@ -4303,7 +5434,7 @@ export function buildWatercraft(
           0.024,
           0.028,
           mats.chrome,
-          10,
+          cityMode ? 8 : 14,
         ),
       );
     });
@@ -4311,40 +5442,92 @@ export function buildWatercraft(
     group.add(towerGrp);
   }
 
-  if (g.attachments.includes('outboard_twin')) {
-    [-0.32, 0.32].forEach((ox) => {
+  // Sculpted LatheGeometry + ExtrudeGeometry Twin Outboards (placed cleanly aft of swim platform on Speedboats & RIB)
+  if (g.attachments.includes('outboard_twin') && g.archetype !== 'yacht') {
+    const obLegShape = new THREE.Shape();
+    obLegShape.moveTo(-0.07, 0);
+    obLegShape.lineTo(0.11, 0);
+    obLegShape.lineTo(0.08, -0.52);
+    obLegShape.quadraticCurveTo(-0.06, -0.56, -0.11, -0.44);
+    obLegShape.closePath();
+    const obLegGeo = createExtrudedProfile(
+      obLegShape,
+      0.085,
+      0.016,
+      0.016,
+      cityMode ? 2 : 4,
+      10,
+      1,
+    );
+
+    const obTorpedoPts = [
+      new THREE.Vector2(0.0, -0.22),
+      new THREE.Vector2(0.056, -0.06),
+      new THREE.Vector2(0.064, 0.06),
+      new THREE.Vector2(0.0, 0.18),
+    ];
+    const obTorpedoGeo = createBoatSmoothLatheGeo(
+      obTorpedoPts,
+      cityMode ? 12 : 24,
+      1,
+      1,
+      1,
+      Math.PI / 2,
+    );
+    const bladeGeo = createBoatPropellerBladeGeo(0.16, 0.082, cityMode);
+
+    [-0.34, 0.34].forEach((ox) => {
       const obGroup = new THREE.Group();
       const cowl = new THREE.Mesh(
-        createRoundedBoxGeo(0.32, 0.44, 0.44, 0.08, 4, 12),
+        createSculptedPanelGeo(0.32, 0.46, 0.46, 8, 6, 8, 0.085, (pos, idx, _hx, hy) => {
+          const y = pos.getY(idx);
+          const ny = THREE.MathUtils.clamp((y + hy) / Math.max(0.1, hy * 2), 0, 1);
+          const taper = THREE.MathUtils.lerp(0.95, 0.78, ny);
+          pos.setXYZ(idx, pos.getX(idx) * taper, y, pos.getZ(idx) * taper - ny * 0.04);
+        }),
         mats.trim,
       );
-      cowl.position.y = 0.28;
+      cowl.position.y = 0.30;
       const cowlCap = new THREE.Mesh(
-        createRoundedBoxGeo(0.28, 0.1, 0.38, 0.04, 2, 8),
+        createRoundedBoxGeo(0.26, 0.09, 0.36, 0.04, 3, 10),
         mats.accent,
       );
-      cowlCap.position.y = 0.48;
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.48, 0.18), mats.trim);
-      leg.position.y = -0.14;
-      obGroup.add(cowl, cowlCap, leg);
+      cowlCap.position.set(0, 0.51, -0.04);
+      const leg = new THREE.Mesh(obLegGeo, mats.trim);
+      leg.position.set(0, 0.14, 0.02);
+      const torpedo = new THREE.Mesh(obTorpedoGeo, mats.trim);
+      torpedo.position.set(0, -0.34, -0.02);
+      const bracket = new THREE.Mesh(
+        createRoundedBoxGeo(0.16, 0.16, 0.24, 0.03, 2, 8),
+        mats.chrome,
+      );
+      bracket.position.set(0, 0.08, 0.22);
+      obGroup.add(cowl, cowlCap, leg, torpedo, bracket);
 
       const propGroup = new THREE.Group();
+      const propSpinner = new THREE.Mesh(
+        new THREE.ConeGeometry(0.042, 0.09, cityMode ? 10 : 20),
+        mats.chrome,
+      );
+      propSpinner.rotation.x = -Math.PI / 2;
+      propSpinner.position.z = -0.03;
+      propGroup.add(propSpinner);
       for (let b = 0; b < 3; b++) {
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.08), mats.chrome);
+        const blade = new THREE.Mesh(bladeGeo, mats.chrome);
         blade.rotation.z = (b / 3) * Math.PI * 2;
         propGroup.add(blade);
       }
-      propGroup.position.set(0, -0.32, -0.14);
+      propGroup.position.set(0, -0.34, -0.22);
       obGroup.add(propGroup);
       animated.propellers.push(propGroup);
 
-      obGroup.position.set(ox, hullH * 0.72, -halfL - 0.2);
-      tagPart(obGroup, 'Motor de Popa com Hélice', ox * 0.6, 0.15, -0.55);
+      obGroup.position.set(ox, hullH * 0.72, -halfL - 0.40);
+      tagPart(obGroup, 'Motor de Popa Hidrodinâmico com Hélice', ox * 0.6, 0.15, -0.55);
       group.add(obGroup);
     });
   }
 
-  // Bow marine spotlights, directional blinkers & stern taillight for all non-jetski watercraft
+  // Bow marine spotlights, directional blinkers & stern navigation lights for all non-jetski watercraft
   if (g.archetype !== 'jetski') {
     const spotY =
       g.archetype === 'yacht'
@@ -4356,19 +5539,19 @@ export function buildWatercraft(
     const spotX = width * 0.25;
     [-1, 1].forEach((side) => {
       const spot = new THREE.Mesh(
-        createRoundedBoxGeo(0.14, 0.08, 0.08, 0.02, 2, 6),
+        createRoundedBoxGeo(0.14, 0.08, 0.08, 0.024, 2, 8),
         mats.headlight,
       );
       spot.position.set(side * spotX, spotY, spotZ);
       const beam = createHeadlightBeamMesh(5.0, 1.0, 0.05);
       beam.position.set(side * spotX, spotY, spotZ + 0.04);
       const bBlink = new THREE.Mesh(
-        createRoundedBoxGeo(0.08, 0.045, 0.07, 0.015, 2, 6),
+        createRoundedBoxGeo(0.08, 0.045, 0.07, 0.016, 2, 6),
         side < 0 ? mats.signalLeft : mats.signalRight,
       );
       bBlink.position.set(side * (width * 0.38), hullH * 1.04, halfL * 0.36);
       const sBlink = new THREE.Mesh(
-        createRoundedBoxGeo(0.08, 0.05, 0.06, 0.015, 2, 6),
+        createRoundedBoxGeo(0.08, 0.05, 0.06, 0.016, 2, 6),
         side < 0 ? mats.signalLeft : mats.signalRight,
       );
       sBlink.position.set(side * (width * 0.34), hullH * 0.96, -halfL + 0.14);
@@ -4377,7 +5560,6 @@ export function buildWatercraft(
     });
   }
 
-  addVehicleAttachments(group, v, mats, hullH + height * 0.4, hullH + 0.3, hullH + 0.3, animated);
   enableShadows(group);
   return group;
 }
@@ -4405,7 +5587,7 @@ export function buildAircraftOrHovercraft(
 
   if (g.archetype === 'hovercraft') {
     const skirt = new THREE.Mesh(
-      createRoundedBoxGeo(width, 0.44, length * 0.96, 0.16, cityMode ? 2 : 5, 16),
+      createRoundedBoxGeo(width, 0.44, length * 0.96, 0.18, cityMode ? 3 : 6, 18),
       mats.rubber,
     );
     skirt.position.set(0, 0.22, 0);
@@ -4413,7 +5595,7 @@ export function buildAircraftOrHovercraft(
     group.add(skirt);
 
     const deck = new THREE.Mesh(
-      createRoundedBoxGeo(width * 0.88, 0.24, length * 0.86, 0.08, 3, 12),
+      createSculptedPanelGeo(width * 0.88, 0.24, length * 0.86, 10, 4, 10, 0.085),
       mats.body,
     );
     deck.position.set(0, 0.54, 0);
@@ -4432,6 +5614,16 @@ export function buildAircraftOrHovercraft(
       4,
       0.06,
       cityMode,
+      false,
+      undefined,
+      {
+        styleId: v.id,
+        archetype: 'hovercraft',
+        maxSpeedKmh: v.unitySpec.maxSpeedKmh,
+        category: v.category,
+      },
+      animated,
+      { aeroTier: 'luxury' },
     );
     cab.position.set(0, 0.64, length * 0.14);
     tagPart(cab, 'Cabine Panorâmica', 0, 0.45, 0.15);
@@ -4450,25 +5642,54 @@ export function buildAircraftOrHovercraft(
       });
     }
 
+    // High-segment LatheGeometry aerodynamic duct shrouds + airfoil fan blades + swept rudders
+    const ductPts = [
+      new THREE.Vector2(0.68, -0.25),
+      new THREE.Vector2(0.62, -0.23),
+      new THREE.Vector2(0.60, 0.0),
+      new THREE.Vector2(0.65, 0.20),
+      new THREE.Vector2(0.70, 0.24),
+      new THREE.Vector2(0.70, -0.22),
+      new THREE.Vector2(0.68, -0.25),
+    ];
+    const shroudGeo = createBoatSmoothLatheGeo(
+      ductPts,
+      cityMode ? 18 : 36,
+      1,
+      1,
+      1,
+      Math.PI / 2,
+    );
+    const fanBladeGeo = createBoatPropellerBladeGeo(0.56, 0.14, cityMode);
+    const rudderShape = new THREE.Shape();
+    rudderShape.moveTo(-0.18, -0.44);
+    rudderShape.lineTo(0.18, -0.44);
+    rudderShape.lineTo(0.14, 0.44);
+    rudderShape.lineTo(-0.12, 0.44);
+    rudderShape.closePath();
+    const rudderGeo = createExtrudedProfile(rudderShape, 0.05, 0.014, 0.014, cityMode ? 2 : 4, 8, 1);
+
     [-1, 1].forEach((side) => {
       const ductGroup = new THREE.Group();
-      const shroud = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.62, 0.62, 0.46, 24, 1, true),
-        mats.secondary,
-      );
-      shroud.rotation.x = Math.PI / 2;
+      const shroud = new THREE.Mesh(shroudGeo, mats.secondary);
       ductGroup.add(shroud);
 
       const fan = new THREE.Group();
-      for (let b = 0; b < 4; b++) {
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.12, 0.04), mats.accent);
-        blade.rotation.z = (b / 4) * Math.PI;
+      const hub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.14, 0.18, cityMode ? 12 : 24),
+        mats.chrome,
+      );
+      hub.rotation.x = Math.PI / 2;
+      fan.add(hub);
+      for (let b = 0; b < 5; b++) {
+        const blade = new THREE.Mesh(fanBladeGeo, mats.accent);
+        blade.rotation.z = (b / 5) * Math.PI * 2;
         fan.add(blade);
       }
       ductGroup.add(fan);
       animated.propellers.push(fan);
 
-      const rudder = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.9, 0.34), mats.accent);
+      const rudder = new THREE.Mesh(rudderGeo, mats.accent);
       rudder.position.z = -0.35;
       ductGroup.add(rudder);
 

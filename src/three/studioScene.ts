@@ -473,19 +473,32 @@ export class VehicleStudioController {
       }
 
       if (this.currentBuilt && this.currentBuilt.animatedParts.steeringWheels.length > 0) {
+        this.camera.fov = 58;
+        this.camera.updateProjectionMatrix();
         this.currentBuilt.animatedParts.steeringWheels[0].getWorldPosition(_interiorSteerLocal);
         this.currentBuilt.group.worldToLocal(_interiorSteerLocal);
-        // Position camera in open center-left aisle between front headrests, looking forward over wheel & dash
+        // Position camera at realistic driver/cockpit eye-height slightly inboard to frame cluster, wheel & center screen
         _interiorEyeLocal.set(
-          _interiorSteerLocal.x * 0.16,
-          _interiorSteerLocal.y + 0.17,
-          _interiorSteerLocal.z - 0.44,
+          _interiorSteerLocal.x * 0.34,
+          _interiorSteerLocal.y + 0.18,
+          _interiorSteerLocal.z - 0.38,
         );
         _interiorLookLocal.set(
-          _interiorSteerLocal.x * 0.42,
-          _interiorSteerLocal.y - 0.04,
-          _interiorSteerLocal.z + 0.08,
+          _interiorSteerLocal.x * 0.56,
+          _interiorSteerLocal.y + 0.015,
+          _interiorSteerLocal.z + 0.15,
         );
+        _interiorEyeLocal.applyMatrix4(this.currentBuilt.group.matrixWorld);
+        _interiorLookLocal.applyMatrix4(this.currentBuilt.group.matrixWorld);
+        this.camTargetPos.copy(_interiorEyeLocal);
+        this.camTargetLook.copy(_interiorLookLocal);
+      } else if (
+        this.currentBuilt &&
+        this.currentBuilt.group.userData.cockpitEye instanceof THREE.Vector3 &&
+        this.currentBuilt.group.userData.cockpitLook instanceof THREE.Vector3
+      ) {
+        _interiorEyeLocal.copy(this.currentBuilt.group.userData.cockpitEye);
+        _interiorLookLocal.copy(this.currentBuilt.group.userData.cockpitLook);
         _interiorEyeLocal.applyMatrix4(this.currentBuilt.group.matrixWorld);
         _interiorLookLocal.applyMatrix4(this.currentBuilt.group.matrixWorld);
         this.camTargetPos.copy(_interiorEyeLocal);

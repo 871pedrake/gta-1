@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MechPartId } from '../../data/mechanicalSpecs';
 import { PaintLivery, WheelStyle } from '../../types/vehicle';
 import { VehicleMaterialSet } from '../materials';
@@ -83,6 +83,28 @@ export function tagPart(
   obj.userData.basePos = obj.position.clone();
   obj.userData.explodeOffset = new THREE.Vector3(explodeX, explodeY, explodeZ);
   return obj;
+}
+
+export function createCockpitScreenMesh(
+  w: number,
+  h: number,
+  mat: THREE.Material,
+  tiltUpRad = 0,
+): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(w, h);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.set(tiltUpRad, Math.PI, 0);
+  mesh.userData.noShadow = true;
+  return mesh;
+}
+
+export function setCockpitCameraFocus(
+  rootGroup: THREE.Group,
+  eyeLocal: THREE.Vector3,
+  lookLocal: THREE.Vector3,
+): void {
+  rootGroup.userData.cockpitEye = eyeLocal.clone();
+  rootGroup.userData.cockpitLook = lookLocal.clone();
 }
 
 export function tagMechPart(
@@ -1610,4 +1632,84 @@ export function createLicensePlateGroup(
   }
 
   return grp;
+}
+
+export interface SmoothShadingOptions {
+  /** Crease angle in degrees above which sharp mechanical edges stay crisp (default: 46°). */
+  creaseAngleDeg?: number;
+  /** Disable flatShading on MeshStandard/Physical/Phong/Lambert materials unless mesh.userData.keepFlatShading is true. */
+  forceMaterialSmooth?: boolean;
+}
+
+/**
+ * Automatically traverses any loaded or procedurally built 3D model hierarchy,
+ * recomputes smooth vertex normals (`computeVertexNormals` for indexed curved
+ * surfaces and crease-aware vertex normal averaging for non-indexed extrusions),
+ * and ensures smooth shading on materials.
+ */
+export function applySmoothShading(
+  root: THREE.Object3D,
+  options?: SmoothShadingOptions,
+): number {
+  const creaseAngleDeg = options?.creaseAngleDeg ?? 46;
+  const creaseAngleRad = THREE.MathUtils.degToRad(creaseAngleDeg);
+  const forceMaterialSmooth = options?.forceMaterialSmooth ?? true;
+
+  const visitedGeos = new Set<THREE.BufferGeometry>();
+  const smoothedGeos = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  let processedCount = 0;
+
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || mesh.userData.noSmoothShading) return;
+
+    const geo = mesh.geometry;
+    if (!geo) return;
+
+    const pos = geo.getAttribute('position');
+    if (!pos || pos.count < 3) return;
+
+    if (forceMaterialSmooth && !mesh.userData.keepFlatShading) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (let i = 0; i < mats.length; i++) {
+        const mat = mats[i] as THREE.Material & { flatShading?: boolean };
+        if (mat && 'flatShading' in mat && mat.flatShading) {
+          mat.flatShading = false;
+          mat.needsUpdate = true;
+        }
+      }
+    }
+
+    const cached = smoothedGeos.get(geo);
+    if (cached) {
+      if (cached !== geo) {
+        mesh.geometry = cached;
+      }
+      return;
+    }
+
+    if (visitedGeos.has(geo)) return;
+    visitedGeos.add(geo);
+
+    if (geo.index !== null) {
+      geo.computeVertexNormals();
+      smoothedGeos.set(geo, geo);
+      processedCount++;
+    } else if (pos.count >= 6 && pos.count % 3 === 0) {
+      const smoothed = toCreasedNormals(geo, creaseAngleRad);
+      if (smoothed && smoothed !== geo) {
+        mesh.geometry = smoothed;
+        smoothedGeos.set(geo, smoothed);
+      } else {
+        smoothedGeos.set(geo, geo);
+      }
+      processedCount++;
+    } else {
+      geo.computeVertexNormals();
+      smoothedGeos.set(geo, geo);
+      processedCount++;
+    }
+  });
+
+  return processedCount;
 }
